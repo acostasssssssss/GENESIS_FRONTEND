@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
+  Brain,
   MessageSquare,
   RefreshCw,
   RotateCcw,
@@ -23,6 +24,9 @@ export interface StatusHeaderProps {
   messageCount: number
   isConsoleOpen: boolean
   onToggleConsole: () => void
+  memoryCount?: number
+  isMemoryOpen?: boolean
+  onToggleMemory?: () => void
   onReconnect: () => void
   onResetSession: () => void
   isVoiceEnabled?: boolean
@@ -95,6 +99,9 @@ export function StatusHeader({
   messageCount,
   isConsoleOpen,
   onToggleConsole,
+  memoryCount = 0,
+  isMemoryOpen = false,
+  onToggleMemory,
   onReconnect,
   onResetSession,
   isVoiceEnabled = true,
@@ -199,6 +206,27 @@ export function StatusHeader({
         )}
 
         <div className="flex items-center gap-2">
+          {onToggleMemory && (
+            <button
+              type="button"
+              onClick={onToggleMemory}
+              title="Memoria Personal"
+              className={`relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] tracking-wider transition-colors cursor-pointer ${
+                isMemoryOpen
+                  ? 'border-cyan-300/70 bg-cyan-400/20 text-cyan-100'
+                  : 'border-cyan-500/30 bg-slate-950/50 text-cyan-300 hover:bg-cyan-500/15'
+              }`}
+            >
+              <Brain className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">MEMORIA</span>
+              {memoryCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-cyan-400/20 text-cyan-200 text-[10px]">
+                  {memoryCount}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleConsole}

@@ -1,11 +1,43 @@
 import axios from 'axios'
 import type { ChatMessage, SystemHealth } from '../../domain/entities/agent'
+import type {
+  MemoryFact,
+  MemoryFactInput,
+  MemoryList,
+} from '../../domain/entities/memory'
 import type { VoiceOption, VoicesCatalog } from '../../domain/entities/voice'
 import { env } from '../config/env'
 
 interface BackendVoicesListResponse {
   default_voice: string
   voices: VoiceOption[]
+}
+
+interface BackendMemoryFactResponse {
+  id: number
+  category: string
+  key: string
+  content: string
+  importance: number
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+interface BackendMemoryListResponse {
+  total: number
+  facts: BackendMemoryFactResponse[]
+}
+
+function mapMemoryFact(item: BackendMemoryFactResponse): MemoryFact {
+  return {
+    id: item.id,
+    category: item.category,
+    key: item.key,
+    content: item.content,
+    createdAt: item.created_at,
+    updatedAt: item.updated_at,
+  }
 }
 
 interface BackendMessageItem {
@@ -131,5 +163,45 @@ export async function synthesizeSpeech(
       error,
       'No se pudo sintetizar el audio en el servidor.',
     )
+  }
+}
+
+export async function getMemoryFacts(category?: string): Promise<MemoryList> {
+  try {
+    const response = await httpClient.get<BackendMemoryListResponse>('/memory', {
+      params: category ? { category } : undefined,
+    })
+    return {
+      total: response.data.total,
+      facts: response.data.facts.map(mapMemoryFact),
+    }
+  } catch (error) {
+    throw normalizeAxiosError(
+      error,
+      'No se pudieron cargar los recuerdos guardados.',
+    )
+  }
+}
+
+export async function saveMemoryFact(
+  input: MemoryFactInput,
+): Promise<MemoryFact> {
+  try {
+    const response = await httpClient.post<BackendMemoryFactResponse>('/memory', {
+      category: input.category,
+      key: input.key,
+      content: input.content,
+    })
+    return mapMemoryFact(response.data)
+  } catch (error) {
+    throw normalizeAxiosError(error, 'No se pudo guardar el recuerdo en memoria.')
+  }
+}
+
+export async function deleteMemoryFact(factId: number | string): Promise<void> {
+  try {
+    await httpClient.delete(`/memory/${encodeURIComponent(String(factId))}`)
+  } catch (error) {
+    throw normalizeAxiosError(error, 'No se pudo eliminar el recuerdo.')
   }
 }

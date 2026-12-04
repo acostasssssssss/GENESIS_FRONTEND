@@ -10,10 +10,12 @@ import {
   X,
 } from 'lucide-react'
 import { useGenesisAgent } from '../../application/hooks/useGenesisAgent'
+import { useGenesisMemory } from '../../application/hooks/useGenesisMemory'
 import { useGenesisVoice } from '../../application/hooks/useGenesisVoice'
 import type { AgentStatus } from '../../domain/entities/agent'
 import { CommandConsole } from '../components/hud/CommandConsole'
 import { HoloCore } from '../components/hud/HoloCore'
+import { MemoryDrawer } from '../components/hud/MemoryDrawer'
 import { NeuralPanel } from '../components/hud/NeuralPanel'
 import { StatusHeader } from '../components/hud/StatusHeader'
 import { TelemetryPanel } from '../components/hud/TelemetryPanel'
@@ -42,7 +44,9 @@ function renderCleanSubtitle(text: string): ReactNode[] {
 
 export function GenesisHudPage() {
   const [isConsoleOpen, setIsConsoleOpen] = useState(false)
+  const [isMemoryOpen, setIsMemoryOpen] = useState(false)
   const lastSpokenIdRef = useRef<string | null>(null)
+  const lastMemorySyncTelemetryIdRef = useRef<string | null>(null)
 
   const {
     connectionState,
@@ -78,12 +82,60 @@ export function GenesisHudPage() {
     onTranscriptReady: sendMessage,
   })
 
+  const {
+    facts: memoryFacts,
+    total: memoryTotal,
+    selectedCategory: memoryCategory,
+    isLoading: isMemoryLoading,
+    isSaving: isMemorySaving,
+    deletingId: deletingMemoryId,
+    memoryError,
+    refreshFacts,
+    saveFact,
+    removeFact,
+    setSelectedCategory: setMemoryCategory,
+  } = useGenesisMemory()
+
   useEffect(() => {
     if (!latestLiveReply) return
     if (lastSpokenIdRef.current === latestLiveReply.id) return
     lastSpokenIdRef.current = latestLiveReply.id
     void speak(latestLiveReply.content)
   }, [latestLiveReply, speak])
+
+  // Sincronización automática cuando GÉNESIS guarda o borra recuerdos conversando
+  useEffect(() => {
+    const latest = telemetry[0]
+    if (!latest) return
+    if (latest.id === lastMemorySyncTelemetryIdRef.current) return
+    const isMemorySkillEvent =
+      (latest.event === 'skill_end' || latest.event === 'reply') &&
+      (latest.detail.includes('save_memory_fact') ||
+        latest.detail.includes('delete_memory_fact'))
+    if (isMemorySkillEvent) {
+      lastMemorySyncTelemetryIdRef.current = latest.id
+      void refreshFacts()
+    }
+  }, [telemetry, refreshFacts])
+
+  const handleToggleConsole = () => {
+    setIsConsoleOpen((prev) => {
+      const next = !prev
+      if (next) setIsMemoryOpen(false)
+      return next
+    })
+  }
+
+  const handleToggleMemory = () => {
+    setIsMemoryOpen((prev) => {
+      const next = !prev
+      if (next) {
+        setIsConsoleOpen(false)
+        void refreshFacts()
+      }
+      return next
+    })
+  }
 
   const effectiveAgentStatus: AgentStatus = isListening
     ? 'listening'
@@ -124,7 +176,10 @@ export function GenesisHudPage() {
         systemHealth={systemHealth}
         messageCount={messages.length}
         isConsoleOpen={isConsoleOpen}
-        onToggleConsole={() => setIsConsoleOpen((prev) => !prev)}
+        onToggleConsole={handleToggleConsole}
+        memoryCount={memoryTotal}
+        isMemoryOpen={isMemoryOpen}
+        onToggleMemory={handleToggleMemory}
         onReconnect={reconnect}
         onResetSession={() => {
           stopSpeaking()
@@ -296,7 +351,10 @@ export function GenesisHudPage() {
 
           <button
             type="button"
-            onClick={() => setIsConsoleOpen(true)}
+            onClick={() => {
+              setIsMemoryOpen(false)
+              setIsConsoleOpen(true)
+            }}
             className="flex items-center gap-2 px-4 py-2.5 rounded-full holo-glass-3d text-slate-100 hover:brightness-110 font-mono-tech text-xs tracking-wider transition-all cursor-pointer"
           >
             <Terminal className="w-4 h-4" style={{ color: activeTheme.secondary }} />
@@ -314,6 +372,26 @@ export function GenesisHudPage() {
             connectionState={connectionState}
             onSendMessage={sendMessage}
             onClose={() => setIsConsoleOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Drawer flotante de Memoria Personal */}
+      <AnimatePresence>
+        {isMemoryOpen && (
+          <MemoryDrawer
+            facts={memoryFacts}
+            total={memoryTotal}
+            selectedCategory={memoryCategory}
+            isLoading={isMemoryLoading}
+            isSaving={isMemorySaving}
+            deletingId={deletingMemoryId}
+            memoryError={memoryError}
+            onSelectCategory={setMemoryCategory}
+            onRefresh={() => void refreshFacts()}
+            onSaveFact={saveFact}
+            onRemoveFact={removeFact}
+            onClose={() => setIsMemoryOpen(false)}
           />
         )}
       </AnimatePresence>
