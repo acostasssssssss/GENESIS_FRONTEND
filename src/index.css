@@ -2,6 +2,10 @@
 
 :root {
   color-scheme: dark;
+  --holo-primary: #00a8ff;
+  --holo-secondary: #22d3ee;
+  --holo-glow: rgba(0, 168, 255, 0.55);
+  --holo-border: rgba(34, 211, 238, 0.42);
 }
 
 html,
@@ -22,53 +26,91 @@ body,
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
-/* Cámara holográfica oscura de alto contraste */
+/* Cámara holográfica oscura reactiva a variables neón */
 .holo-chamber {
   background-color: #020612;
   background-image:
-    radial-gradient(ellipse 60% 35% at 50% 0%, rgba(0, 180, 255, 0.16) 0%, transparent 70%),
-    radial-gradient(ellipse 55% 40% at 50% 96%, rgba(14, 165, 233, 0.22) 0%, transparent 68%),
-    radial-gradient(circle at 50% 48%, rgba(2, 132, 199, 0.14) 0%, rgba(2, 6, 18, 0.94) 58%, #020612 100%),
-    linear-gradient(rgba(34, 211, 238, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(34, 211, 238, 0.03) 1px, transparent 1px);
+    radial-gradient(ellipse 65% 38% at 50% 0%, color-mix(in srgb, var(--holo-primary) 22%, transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 60% 42% at 50% 96%, color-mix(in srgb, var(--holo-primary) 26%, transparent) 0%, transparent 68%),
+    radial-gradient(circle at 50% 46%, color-mix(in srgb, var(--holo-secondary) 14%, transparent) 0%, rgba(2, 6, 18, 0.94) 58%, #020612 100%),
+    linear-gradient(rgba(34, 211, 238, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.035) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+  transition: background-image 0.6s ease;
 }
 
 /* Haz de luz volumétrico proyectado desde el pedestal */
 .holo-beam {
   background: linear-gradient(
     to top,
-    rgba(34, 211, 238, 0.34) 0%,
-    rgba(14, 165, 233, 0.14) 45%,
-    rgba(14, 165, 233, 0.02) 85%,
+    color-mix(in srgb, var(--holo-secondary) 44%, transparent) 0%,
+    color-mix(in srgb, var(--holo-primary) 22%, transparent) 42%,
+    color-mix(in srgb, var(--holo-primary) 4%, transparent) 82%,
     transparent 100%
   );
-  clip-path: polygon(26% 100%, 74% 100%, 96% 0%, 4% 0%);
-  filter: blur(10px);
+  clip-path: polygon(24% 100%, 76% 100%, 98% 0%, 2% 0%);
+  filter: blur(12px);
+}
+
+/* Destello definido del pedestal holográfico */
+.holo-pedestal-glow {
+  background: radial-gradient(
+    ellipse at center,
+    var(--holo-glow) 0%,
+    color-mix(in srgb, var(--holo-primary) 28%, transparent) 45%,
+    transparent 75%
+  );
+  filter: blur(12px);
+}
+
+/* Máscara radial suave para eliminar cualquier borde rectangular del canvas WebGL */
+.holo-canvas-mask {
+  mask-image: radial-gradient(circle at center, black 42%, transparent 74%);
+  -webkit-mask-image: radial-gradient(circle at center, black 42%, transparent 74%);
 }
 
 /* Tipografía holográfica luminosa */
 .holo-glow-text {
   text-shadow:
-    0 0 8px rgba(34, 211, 238, 0.75),
-    0 0 20px rgba(14, 165, 233, 0.55),
-    0 0 38px rgba(37, 99, 235, 0.35);
+    0 0 10px var(--holo-secondary),
+    0 0 24px var(--holo-glow),
+    0 0 42px color-mix(in srgb, var(--holo-primary) 45%, transparent);
 }
 
-/* Panel glassmorphism 3D para paneles laterales (Lote 4.5B) */
+/* Panel glassmorphism 3D con estética neón unificada */
 .holo-glass-3d {
+  position: relative;
   background: linear-gradient(
     180deg,
-    rgba(6, 20, 44, 0.68) 0%,
-    rgba(2, 8, 22, 0.78) 100%
+    rgba(6, 18, 40, 0.72) 0%,
+    rgba(2, 8, 22, 0.82) 100%
   );
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(56, 189, 248, 0.24);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--holo-border);
   box-shadow:
-    inset 0 1px 0 rgba(125, 211, 252, 0.2),
-    0 8px 32px rgba(0, 12, 32, 0.55),
-    0 0 24px rgba(14, 165, 233, 0.08);
+    inset 0 1px 0 color-mix(in srgb, var(--holo-secondary) 48%, transparent),
+    inset 0 0 24px color-mix(in srgb, var(--holo-primary) 10%, transparent),
+    0 8px 34px rgba(0, 8, 26, 0.62),
+    0 0 28px color-mix(in srgb, var(--holo-glow) 32%, transparent);
+  transition: border-color 0.6s ease, box-shadow 0.6s ease;
+}
+
+.holo-glass-3d::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--holo-secondary),
+    transparent
+  );
+  opacity: 0.85;
 }
 
 .holo-perspective {
@@ -77,7 +119,7 @@ body,
 
 .holo-tilt-left,
 .holo-tilt-right {
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s ease;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.6s ease, box-shadow 0.6s ease;
   transform-style: preserve-3d;
 }
 
@@ -88,7 +130,6 @@ body,
   }
   .holo-tilt-left:hover {
     transform: rotateY(6deg);
-    border-color: rgba(56, 189, 248, 0.45);
   }
   .holo-tilt-right {
     transform: rotateY(-14deg);
@@ -96,17 +137,7 @@ body,
   }
   .holo-tilt-right:hover {
     transform: rotateY(-6deg);
-    border-color: rgba(56, 189, 248, 0.45);
   }
-}
-
-.hud-grid {
-  background-color: #030712;
-  background-image:
-    radial-gradient(circle at 50% 45%, rgba(6, 182, 212, 0.12) 0%, rgba(3, 7, 18, 0.92) 55%, #030712 100%),
-    linear-gradient(rgba(34, 211, 238, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(34, 211, 238, 0.04) 1px, transparent 1px);
-  background-size: 100% 100%, 40px 40px, 40px 40px;
 }
 
 .hud-panel {
@@ -114,37 +145,6 @@ body,
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(34, 211, 238, 0.2);
-  box-shadow:
-    inset 0 1px 0 rgba(34, 211, 238, 0.12),
-    0 0 24px rgba(6, 182, 212, 0.06);
-}
-
-.hud-corners {
-  position: relative;
-}
-
-.hud-corners::before,
-.hud-corners::after {
-  content: '';
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  pointer-events: none;
-  border-color: rgba(34, 211, 238, 0.65);
-}
-
-.hud-corners::before {
-  top: -1px;
-  left: -1px;
-  border-top: 2px solid rgba(34, 211, 238, 0.7);
-  border-left: 2px solid rgba(34, 211, 238, 0.7);
-}
-
-.hud-corners::after {
-  bottom: -1px;
-  right: -1px;
-  border-bottom: 2px solid rgba(34, 211, 238, 0.7);
-  border-right: 2px solid rgba(34, 211, 238, 0.7);
 }
 
 /* Scrollbar táctico delgado */
@@ -158,10 +158,10 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(34, 211, 238, 0.28);
+  background: color-mix(in srgb, var(--holo-secondary) 35%, transparent);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(34, 211, 238, 0.5);
+  background: color-mix(in srgb, var(--holo-secondary) 60%, transparent);
 }

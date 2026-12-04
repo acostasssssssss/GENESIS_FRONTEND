@@ -83,13 +83,23 @@ export function CommandConsole({
   }
 
   return (
-    <motion.aside
-      initial={{ x: 420, opacity: 0 }}
-      animate={{ x: 0, opacity: 1 }}
-      exit={{ x: 420, opacity: 0 }}
-      transition={{ duration: 0.25, ease: 'easeOut' }}
-      className="fixed top-3 right-3 bottom-3 z-40 w-[calc(100vw-1.5rem)] sm:w-[400px] holo-glass-3d rounded-xl p-4 flex flex-col overflow-hidden"
-    >
+    <>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.2 }}
+        onClick={onClose}
+        className="fixed inset-0 z-40 bg-slate-950/45 backdrop-blur-[2px]"
+        aria-hidden="true"
+      />
+      <motion.aside
+        initial={{ x: 440, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: 440, opacity: 0 }}
+        transition={{ duration: 0.25, ease: 'easeOut' }}
+        className="fixed top-0 right-0 z-50 w-full sm:w-[400px] lg:w-[440px] h-[100dvh] holo-glass-3d sm:rounded-l-xl p-4 flex flex-col overflow-hidden"
+      >
       {/* Encabezado táctico */}
       <div className="flex items-center justify-between border-b border-cyan-500/20 pb-2.5 shrink-0">
         <div className="flex items-center gap-2 text-cyan-300">
@@ -261,5 +271,6 @@ export function CommandConsole({
         </div>
       </div>
     </motion.aside>
+    </>
   )
 }

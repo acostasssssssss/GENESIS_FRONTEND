@@ -6,6 +6,7 @@ import type {
   SystemHealth,
   TelemetryEntry,
 } from '../../../domain/entities/agent'
+import { HOLO_STATE_THEMES } from '../../theme/holoTheme'
 
 export interface TelemetryPanelProps {
   entries: TelemetryEntry[]
@@ -31,6 +32,7 @@ export function TelemetryPanel({
   connectionState,
   systemHealth,
 }: TelemetryPanelProps) {
+  const theme = HOLO_STATE_THEMES[agentStatus]
   const isActive =
     agentStatus === 'listening' ||
     agentStatus === 'thinking' ||
@@ -38,9 +40,9 @@ export function TelemetryPanel({
     agentStatus === 'speaking'
 
   const isConnected = connectionState === 'connected'
-  const waveDuration = isActive ? 1.4 : 3.2
+  const waveDuration = isActive ? 1.3 : 3.0
   const envLabel = systemHealth?.environment ?? 'development'
-  const eventFill = Math.min(100, Math.max(12, entries.length * 4))
+  const eventFill = Math.min(100, Math.max(14, entries.length * 4))
 
   return (
     <aside className="holo-glass-3d holo-tilt-left rounded-xl p-4 flex flex-col justify-between gap-4 h-full min-h-[280px] lg:min-h-0 overflow-hidden">
@@ -48,24 +50,30 @@ export function TelemetryPanel({
       <div>
         <div className="flex items-center gap-2">
           <motion.span
-            className={`w-2.5 h-2.5 rounded-full ${
-              isConnected
-                ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]'
-                : 'bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.9)]'
-            }`}
-            animate={{ opacity: [0.5, 1, 0.5] }}
+            className="w-2.5 h-2.5 rounded-full transition-colors duration-700"
+            style={{
+              backgroundColor: isConnected ? theme.secondary : '#fbbf24',
+              boxShadow: `0 0 12px ${isConnected ? theme.glow : 'rgba(251,191,36,0.9)'}`,
+            }}
+            animate={{ opacity: [0.55, 1, 0.55] }}
             transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
           />
-          <h2 className="font-display text-xs tracking-[0.22em] text-cyan-200 uppercase">
+          <h2
+            className="font-display text-xs tracking-[0.22em] uppercase transition-colors duration-700"
+            style={{ color: theme.secondary }}
+          >
             SISTEMA ACTIVO
           </h2>
         </div>
-        <p className="mt-1 font-mono-tech text-[11px] text-cyan-300/75">
+        <p className="mt-1 font-mono-tech text-[11px] text-slate-300/85">
           {STATUS_SUBTITLES[agentStatus]}
         </p>
 
-        {/* Onda de señal en vivo (ECG / señal neuronal) */}
-        <div className="mt-3 rounded-lg border border-cyan-500/20 bg-slate-950/55 px-2.5 py-2 overflow-hidden">
+        {/* Onda de señal en vivo con drop-shadow neón */}
+        <div
+          className="mt-3 rounded-lg bg-slate-950/60 px-2.5 py-2 overflow-hidden border transition-colors duration-700"
+          style={{ borderColor: theme.border }}
+        >
           <svg
             viewBox="0 0 240 44"
             className="w-full h-10 overflow-visible"
@@ -74,18 +82,22 @@ export function TelemetryPanel({
             <path
               d="M0 22 L45 22 L56 14 L64 30 L74 6 L84 36 L94 22 L138 22 L148 16 L156 28 L166 10 L176 34 L186 22 L240 22"
               fill="none"
-              stroke="rgba(34, 211, 238, 0.16)"
+              stroke={theme.primary}
+              strokeOpacity="0.2"
               strokeWidth="1.5"
             />
             <motion.path
               d="M0 22 L45 22 L56 14 L64 30 L74 6 L84 36 L94 22 L138 22 L148 16 L156 28 L166 10 L176 34 L186 22 L240 22"
               fill="none"
-              stroke={agentStatus === 'running_skill' ? '#fbbf24' : '#22d3ee'}
-              strokeWidth="2"
+              stroke={theme.secondary}
+              strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeDasharray="90 260"
-              animate={{ strokeDashoffset: [350, 0] }}
+              strokeDasharray="92 260"
+              style={{
+                filter: `drop-shadow(0 0 6px ${theme.secondary})`,
+              }}
+              animate={{ strokeDashoffset: [352, 0] }}
               transition={{
                 duration: waveDuration,
                 repeat: Infinity,
@@ -96,66 +108,86 @@ export function TelemetryPanel({
         </div>
       </div>
 
-      {/* Globo Holográfico 3D ligero */}
+      {/* Globo Holográfico 3D con resplandor neón activo */}
       <div className="flex flex-col items-center justify-center py-1">
         <div className="relative w-28 h-28 flex items-center justify-center">
-          <svg viewBox="0 0 120 120" className="w-full h-full" aria-hidden="true">
+          <div
+            className="pointer-events-none absolute inset-3 rounded-full blur-xl opacity-45 transition-colors duration-700"
+            style={{ backgroundColor: theme.primary }}
+          />
+          <svg
+            viewBox="0 0 120 120"
+            className="relative z-10 w-full h-full"
+            style={{ filter: `drop-shadow(0 0 8px ${theme.glow})` }}
+            aria-hidden="true"
+          >
             <circle
               cx="60"
               cy="60"
               r="46"
-              fill="rgba(6, 182, 212, 0.06)"
-              stroke="rgba(34, 211, 238, 0.45)"
-              strokeWidth="1.2"
+              fill={theme.softBg}
+              stroke={theme.secondary}
+              strokeOpacity="0.72"
+              strokeWidth="1.4"
             />
             {/* Latitudes */}
-            <ellipse cx="60" cy="60" rx="46" ry="14" fill="none" stroke="rgba(34, 211, 238, 0.25)" strokeWidth="0.9" />
-            <ellipse cx="60" cy="40" rx="40" ry="10" fill="none" stroke="rgba(34, 211, 238, 0.2)" strokeWidth="0.8" />
-            <ellipse cx="60" cy="80" rx="40" ry="10" fill="none" stroke="rgba(34, 211, 238, 0.2)" strokeWidth="0.8" />
+            <ellipse cx="60" cy="60" rx="46" ry="14" fill="none" stroke={theme.secondary} strokeOpacity="0.4" strokeWidth="1" />
+            <ellipse cx="60" cy="40" rx="40" ry="10" fill="none" stroke={theme.primary} strokeOpacity="0.34" strokeWidth="0.9" />
+            <ellipse cx="60" cy="80" rx="40" ry="10" fill="none" stroke={theme.primary} strokeOpacity="0.34" strokeWidth="0.9" />
 
             {/* Meridianos girando */}
             <motion.g
               style={{ originX: '60px', originY: '60px' }}
               animate={{ rotate: 360 }}
-              transition={{ duration: 28, repeat: Infinity, ease: 'linear' }}
+              transition={{ duration: 24, repeat: Infinity, ease: 'linear' }}
             >
-              <ellipse cx="60" cy="60" rx="18" ry="46" fill="none" stroke="rgba(56, 189, 248, 0.35)" strokeWidth="0.9" />
-              <ellipse cx="60" cy="60" rx="34" ry="46" fill="none" stroke="rgba(56, 189, 248, 0.22)" strokeWidth="0.8" />
+              <ellipse cx="60" cy="60" rx="18" ry="46" fill="none" stroke={theme.secondary} strokeOpacity="0.58" strokeWidth="1" />
+              <ellipse cx="60" cy="60" rx="34" ry="46" fill="none" stroke={theme.primary} strokeOpacity="0.38" strokeWidth="0.9" />
             </motion.g>
 
             {/* Punto luminoso ubicación Colombia */}
             <motion.circle
               cx="46"
               cy="64"
-              r="3.2"
-              fill="#34d399"
-              animate={{ r: [2.8, 4.5, 2.8], opacity: [0.7, 1, 0.7] }}
-              transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+              r="3.6"
+              fill="#ffffff"
+              style={{ filter: `drop-shadow(0 0 8px ${theme.secondary})` }}
+              animate={{ r: [3, 4.8, 3], opacity: [0.75, 1, 0.75] }}
+              transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
             />
           </svg>
         </div>
-        <div className="flex items-center gap-1.5 font-mono-tech text-[10px] tracking-[0.18em] text-cyan-300/80 uppercase">
-          <Globe className="w-3 h-3 text-emerald-400" />
+        <div
+          className="flex items-center gap-1.5 font-mono-tech text-[10px] tracking-[0.2em] uppercase transition-colors duration-700"
+          style={{ color: theme.secondary }}
+        >
+          <Globe className="w-3 h-3" />
           <span>Colombia • UTC-5</span>
         </div>
       </div>
 
-      {/* Métricas limpias del sistema */}
+      {/* Métricas proyectadas con gradiente y glow neón */}
       <div className="space-y-2.5 font-mono-tech text-[11px]">
         <div>
           <div className="flex items-center justify-between text-slate-400 mb-1">
             <span>ENLACE WS</span>
-            <span className={isConnected ? 'text-emerald-300' : 'text-amber-300'}>
+            <span
+              className="transition-colors duration-700"
+              style={{ color: isConnected ? theme.secondary : '#fbbf24' }}
+            >
               {connectionState.toUpperCase()}
             </span>
           </div>
           <div className="h-1.5 rounded-full bg-slate-900/90 overflow-hidden">
             <div
-              className={`h-full rounded-full transition-all duration-500 ${
-                isConnected
-                  ? 'w-full bg-gradient-to-r from-cyan-400 to-emerald-400'
-                  : 'w-1/3 bg-amber-400'
-              }`}
+              className="h-full rounded-full transition-all duration-700"
+              style={{
+                width: isConnected ? '100%' : '35%',
+                background: isConnected
+                  ? `linear-gradient(90deg, ${theme.primary}, ${theme.secondary})`
+                  : '#fbbf24',
+                boxShadow: `0 0 10px ${isConnected ? theme.glow : 'rgba(251,191,36,0.7)'}`,
+              }}
             />
           </div>
         </div>
@@ -163,28 +195,38 @@ export function TelemetryPanel({
         <div>
           <div className="flex items-center justify-between text-slate-400 mb-1">
             <span>NÚCLEO</span>
-            <span className="text-cyan-200 uppercase">{envLabel}</span>
+            <span className="text-slate-200 uppercase">{envLabel}</span>
           </div>
           <div className="h-1.5 rounded-full bg-slate-900/90 overflow-hidden">
-            <div className="h-full w-4/5 rounded-full bg-gradient-to-r from-sky-500 to-cyan-300" />
+            <div
+              className="h-full w-4/5 rounded-full transition-all duration-700"
+              style={{
+                background: `linear-gradient(90deg, ${theme.primary}, ${theme.secondary})`,
+                boxShadow: `0 0 10px ${theme.glow}`,
+              }}
+            />
           </div>
         </div>
 
         <div>
           <div className="flex items-center justify-between text-slate-400 mb-1">
             <span>EVENTOS</span>
-            <span className="text-cyan-300">{entries.length}</span>
+            <span style={{ color: theme.secondary }}>{entries.length}</span>
           </div>
           <div className="h-1.5 rounded-full bg-slate-900/90 overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-sky-300 transition-all duration-300"
-              style={{ width: `${eventFill}%` }}
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${eventFill}%`,
+                background: `linear-gradient(90deg, ${theme.primary}, ${theme.secondary})`,
+                boxShadow: `0 0 10px ${theme.glow}`,
+              }}
             />
           </div>
         </div>
 
         {activeSkill && (
-          <div className="pt-1 flex items-center gap-1.5 px-2.5 py-1 rounded border border-amber-400/45 bg-amber-500/15 text-amber-300 text-[10px] tracking-wider">
+          <div className="pt-1 flex items-center gap-1.5 px-2.5 py-1 rounded border border-amber-400/50 bg-amber-500/15 text-amber-300 text-[10px] tracking-wider shadow-[0_0_12px_rgba(245,158,11,0.3)]">
             <Sparkles className="w-3 h-3 shrink-0" />
             <span className="truncate">SKILL: {activeSkill}</span>
           </div>
