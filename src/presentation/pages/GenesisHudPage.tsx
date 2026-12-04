@@ -1,5 +1,6 @@
-import { AlertTriangle, Radio, Terminal, Zap } from 'lucide-react'
+import { AlertTriangle, Radio, Terminal } from 'lucide-react'
 import { useGenesisAgent } from '../../application/hooks/useGenesisAgent'
+import { HoloCore } from '../components/hud/HoloCore'
 import { StatusHeader } from '../components/hud/StatusHeader'
 
 export function GenesisHudPage() {
@@ -71,17 +72,11 @@ export function GenesisHudPage() {
             <div className="h-full w-px bg-gradient-to-b from-transparent via-cyan-400 to-transparent" />
           </div>
 
-          <div className="relative z-10 flex flex-col items-center text-center">
-            <div className="w-24 h-24 rounded-full border border-cyan-400/35 bg-cyan-500/5 flex items-center justify-center shadow-[0_0_40px_rgba(6,182,212,0.18)]">
-              <Zap className="w-8 h-8 text-cyan-300/80" />
-            </div>
-            <p className="font-display text-xs tracking-[0.25em] text-cyan-300 uppercase mt-5">
-              ESTADO DEL NÚCLEO: {agentStatus.toUpperCase()}
-            </p>
-            <p className="font-mono-tech text-[11px] text-slate-500 mt-2">
-              Módulo HoloCore pendiente (Lote 4.3)
-            </p>
-          </div>
+          <HoloCore
+            status={agentStatus}
+            connectionState={connectionState}
+            activeSkill={activeSkill}
+          />
         </section>
 
         {/* Columna derecha: Consola de Comandos */}
