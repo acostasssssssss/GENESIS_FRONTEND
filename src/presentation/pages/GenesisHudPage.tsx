@@ -45,8 +45,10 @@ function renderCleanSubtitle(text: string): ReactNode[] {
 export function GenesisHudPage() {
   const [isConsoleOpen, setIsConsoleOpen] = useState(false)
   const [isMemoryOpen, setIsMemoryOpen] = useState(false)
+  const [showReplySubtitle, setShowReplySubtitle] = useState(false)
   const lastSpokenIdRef = useRef<string | null>(null)
   const lastMemorySyncTelemetryIdRef = useRef<string | null>(null)
+  const wasSpeakingRef = useRef(false)
 
   const {
     connectionState,
@@ -102,6 +104,37 @@ export function GenesisHudPage() {
     lastSpokenIdRef.current = latestLiveReply.id
     void speak(latestLiveReply.content)
   }, [latestLiveReply, speak])
+
+  // Mostrar subtítulo 6s cuando la voz está silenciada y llega una respuesta viva
+  useEffect(() => {
+    if (!latestLiveReply || isVoiceEnabled) return
+    setShowReplySubtitle(true)
+    const timer = setTimeout(() => {
+      setShowReplySubtitle(false)
+    }, 6000)
+    return () => clearTimeout(timer)
+  }, [latestLiveReply, isVoiceEnabled])
+
+  // Sincronizar visibilidad del subtítulo con isSpeaking (1.5s de gracia al terminar de hablar)
+  useEffect(() => {
+    if (isSpeaking && latestLiveReply) {
+      wasSpeakingRef.current = true
+      setShowReplySubtitle(true)
+      return
+    }
+
+    if (wasSpeakingRef.current && !isSpeaking) {
+      wasSpeakingRef.current = false
+      if (isListening) {
+        setShowReplySubtitle(false)
+        return
+      }
+      const timer = setTimeout(() => {
+        setShowReplySubtitle(false)
+      }, 1500)
+      return () => clearTimeout(timer)
+    }
+  }, [isSpeaking, isListening, latestLiveReply])
 
   // Sincronización automática cuando GÉNESIS guarda o borra recuerdos conversando
   useEffect(() => {
@@ -183,6 +216,7 @@ export function GenesisHudPage() {
         onReconnect={reconnect}
         onResetSession={() => {
           stopSpeaking()
+          setShowReplySubtitle(false)
           resetSession()
         }}
         isVoiceEnabled={isVoiceEnabled}
@@ -262,21 +296,23 @@ export function GenesisHudPage() {
                 : 'GÉNESIS está procesando tu solicitud...'}
             </motion.div>
           ) : (
-            lastAssistantMessage && (
+            showReplySubtitle &&
+            latestLiveReply && (
               <motion.div
-                key={lastAssistantMessage.id}
-                initial={{ opacity: 0, y: 6 }}
+                key={latestLiveReply.id}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
+                exit={{ opacity: 0, y: 6 }}
+                transition={{ duration: 0.25 }}
                 className="pointer-events-auto max-w-xl w-full px-4 py-1.5 rounded-xl holo-glass-3d text-center"
               >
                 <p className="text-xs sm:text-[13px] text-slate-200 leading-relaxed line-clamp-2">
-                  {renderCleanSubtitle(lastAssistantMessage.content)}
+                  {renderCleanSubtitle(latestLiveReply.content)}
                 </p>
-                {lastAssistantMessage.toolsUsed &&
-                  lastAssistantMessage.toolsUsed.length > 0 && (
+                {latestLiveReply.toolsUsed &&
+                  latestLiveReply.toolsUsed.length > 0 && (
                     <div className="mt-1 flex items-center justify-center gap-1.5 flex-wrap">
-                      {lastAssistantMessage.toolsUsed.map((tool) => (
+                      {latestLiveReply.toolsUsed.map((tool) => (
                         <span
                           key={tool}
                           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-400/40 bg-amber-500/10 text-amber-300 font-mono-tech text-[10px]"
