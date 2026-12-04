@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { Mic, Send, Sparkles, Terminal } from 'lucide-react'
+import { Mic, Send, Sparkles, Terminal, X } from 'lucide-react'
 import type {
   AgentStatus,
   ChatMessage,
@@ -12,6 +12,7 @@ export interface CommandConsoleProps {
   agentStatus: AgentStatus
   connectionState: ConnectionState
   onSendMessage: (text: string) => void
+  onClose: () => void
 }
 
 const QUICK_COMMANDS = [
@@ -31,11 +32,26 @@ function formatTime(iso: string): string {
   })
 }
 
+export function renderFormattedText(text: string): ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g)
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-cyan-100">
+          {part.slice(2, -2)}
+        </strong>
+      )
+    }
+    return <span key={idx}>{part}</span>
+  })
+}
+
 export function CommandConsole({
   messages,
   agentStatus,
   connectionState,
   onSendMessage,
+  onClose,
 }: CommandConsoleProps) {
   const [input, setInput] = useState('')
   const bottomRef = useRef<HTMLDivElement | null>(null)
@@ -67,7 +83,13 @@ export function CommandConsole({
   }
 
   return (
-    <section className="hud-panel hud-corners p-4 flex flex-col h-full min-h-[320px] lg:min-h-0 overflow-hidden">
+    <motion.aside
+      initial={{ x: 420, opacity: 0 }}
+      animate={{ x: 0, opacity: 1 }}
+      exit={{ x: 420, opacity: 0 }}
+      transition={{ duration: 0.25, ease: 'easeOut' }}
+      className="fixed top-3 right-3 bottom-3 z-40 w-[calc(100vw-1.5rem)] sm:w-[400px] holo-glass-3d rounded-xl p-4 flex flex-col overflow-hidden"
+    >
       {/* Encabezado táctico */}
       <div className="flex items-center justify-between border-b border-cyan-500/20 pb-2.5 shrink-0">
         <div className="flex items-center gap-2 text-cyan-300">
@@ -76,9 +98,19 @@ export function CommandConsole({
             CONSOLA // COMANDOS
           </h2>
         </div>
-        <span className="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/25 text-cyan-300">
-          {messages.length}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="font-mono-tech text-[11px] px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/25 text-cyan-300">
+            {messages.length}
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Cerrar consola"
+            className="p-1 rounded border border-cyan-500/25 text-slate-400 hover:text-cyan-200 hover:border-cyan-400/50 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Historial de mensajes */}
@@ -140,7 +172,7 @@ export function CommandConsole({
                     </div>
 
                     <p className="text-xs sm:text-[13px] leading-relaxed whitespace-pre-wrap break-words">
-                      {msg.content}
+                      {isUser ? msg.content : renderFormattedText(msg.content)}
                     </p>
 
                     {!isUser &&
@@ -228,6 +260,6 @@ export function CommandConsole({
           </button>
         </div>
       </div>
-    </section>
+    </motion.aside>
   )
 }

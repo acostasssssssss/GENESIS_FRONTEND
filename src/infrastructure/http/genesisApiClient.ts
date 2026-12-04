@@ -1,6 +1,12 @@
 import axios from 'axios'
 import type { ChatMessage, SystemHealth } from '../../domain/entities/agent'
+import type { VoiceOption, VoicesCatalog } from '../../domain/entities/voice'
 import { env } from '../config/env'
+
+interface BackendVoicesListResponse {
+  default_voice: string
+  voices: VoiceOption[]
+}
 
 interface BackendMessageItem {
   id: number
@@ -74,6 +80,43 @@ export async function getSessionHistory(sessionId: string): Promise<ChatMessage[
     throw normalizeAxiosError(
       error,
       'No se pudo cargar el historial de la sesión.',
+    )
+  }
+}
+
+export async function getVoices(): Promise<VoicesCatalog> {
+  try {
+    const response = await httpClient.get<BackendVoicesListResponse>('/voice/voices')
+    return {
+      defaultVoice: response.data.default_voice,
+      voices: response.data.voices,
+    }
+  } catch (error) {
+    throw normalizeAxiosError(
+      error,
+      'No se pudo cargar el catálogo de voces neuronales.',
+    )
+  }
+}
+
+export async function synthesizeSpeech(
+  text: string,
+  voice?: string,
+): Promise<Blob> {
+  try {
+    const response = await httpClient.post<Blob>(
+      '/voice/speak',
+      { text, voice },
+      {
+        responseType: 'blob',
+        timeout: 25000,
+      },
+    )
+    return response.data
+  } catch (error) {
+    throw normalizeAxiosError(
+      error,
+      'No se pudo sintetizar el audio en el servidor.',
     )
   }
 }

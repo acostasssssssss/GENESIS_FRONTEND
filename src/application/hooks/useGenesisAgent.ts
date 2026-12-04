@@ -28,6 +28,7 @@ export interface UseGenesisAgentResult {
   activeSkill: string | null
   sessionId: string | null
   messages: ChatMessage[]
+  latestLiveReply: ChatMessage | null
   telemetry: TelemetryEntry[]
   systemHealth: SystemHealth | null
   lastError: string | null
@@ -74,6 +75,7 @@ export function useGenesisAgent(
     readStoredSessionId(),
   )
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [latestLiveReply, setLatestLiveReply] = useState<ChatMessage | null>(null)
   const [telemetry, setTelemetry] = useState<TelemetryEntry[]>([])
   const [systemHealth, setSystemHealth] = useState<SystemHealth | null>(null)
   const [lastError, setLastError] = useState<string | null>(null)
@@ -155,19 +157,19 @@ export function useGenesisAgent(
             ? data.tools_used.filter((t): t is string => typeof t === 'string')
             : []
 
+          const replyMessage: ChatMessage = {
+            id: createId('msg'),
+            role: 'assistant',
+            content: replyText,
+            model,
+            toolsUsed,
+            timestamp: serverEvent.timestamp,
+          }
+
           setActiveSkill(null)
           setLastError(null)
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: createId('msg'),
-              role: 'assistant',
-              content: replyText,
-              model,
-              toolsUsed,
-              timestamp: serverEvent.timestamp,
-            },
-          ])
+          setMessages((prev) => [...prev, replyMessage])
+          setLatestLiveReply(replyMessage)
           pushTelemetry(
             'reply',
             serverEvent.status,
@@ -309,6 +311,7 @@ export function useGenesisAgent(
     setSessionId(null)
     writeStoredSessionId(null)
     setMessages([])
+    setLatestLiveReply(null)
     setActiveSkill(null)
     setLastError(null)
     pushTelemetry('session_reset', 'idle', 'Sesión reiniciada por el usuario.')
@@ -325,6 +328,7 @@ export function useGenesisAgent(
     activeSkill,
     sessionId,
     messages,
+    latestLiveReply,
     telemetry,
     systemHealth,
     lastError,

@@ -71,6 +71,35 @@ body,
     0 0 24px rgba(14, 165, 233, 0.08);
 }
 
+.holo-perspective {
+  perspective: 1400px;
+}
+
+.holo-tilt-left,
+.holo-tilt-right {
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s ease;
+  transform-style: preserve-3d;
+}
+
+@media (min-width: 1024px) {
+  .holo-tilt-left {
+    transform: rotateY(14deg);
+    transform-origin: left center;
+  }
+  .holo-tilt-left:hover {
+    transform: rotateY(6deg);
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+  .holo-tilt-right {
+    transform: rotateY(-14deg);
+    transform-origin: right center;
+  }
+  .holo-tilt-right:hover {
+    transform: rotateY(-6deg);
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+}
+
 .hud-grid {
   background-color: #030712;
   background-image:
