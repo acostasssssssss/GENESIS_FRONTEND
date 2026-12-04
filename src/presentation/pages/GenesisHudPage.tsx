@@ -21,7 +21,7 @@ export function GenesisHudPage() {
   } = useGenesisAgent()
 
   return (
-    <div className="hud-grid min-h-screen lg:h-screen lg:overflow-hidden flex flex-col p-3 sm:p-4 gap-3">
+    <div className="holo-chamber min-h-screen lg:h-screen lg:overflow-hidden flex flex-col p-3 sm:p-4 gap-3">
       {/* Header táctico */}
       <StatusHeader
         connectionState={connectionState}
@@ -53,16 +53,8 @@ export function GenesisHudPage() {
           />
         </div>
 
-        {/* Zona central: Escenario del Núcleo */}
-        <section className="lg:col-span-6 hud-panel hud-corners p-4 relative flex flex-col items-center justify-center min-h-[280px] lg:min-h-0 overflow-hidden">
-          {/* Líneas de mira sutiles */}
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-20">
-            <div className="w-full h-px bg-gradient-to-r from-transparent via-cyan-400 to-transparent" />
-          </div>
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-20">
-            <div className="h-full w-px bg-gradient-to-b from-transparent via-cyan-400 to-transparent" />
-          </div>
-
+        {/* Zona central: Escenario del Núcleo Holográfico libre */}
+        <section className="lg:col-span-6 relative flex flex-col items-center justify-center min-h-[340px] lg:min-h-0 overflow-hidden">
           <HoloCore
             status={agentStatus}
             connectionState={connectionState}

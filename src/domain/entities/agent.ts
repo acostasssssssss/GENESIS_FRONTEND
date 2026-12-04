@@ -1,5 +1,6 @@
 export type AgentStatus =
   | 'idle'
+  | 'listening'
   | 'thinking'
   | 'running_skill'
   | 'speaking'

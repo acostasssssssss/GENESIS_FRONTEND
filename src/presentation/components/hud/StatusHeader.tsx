@@ -38,6 +38,13 @@ function getAgentStatusConfig(
   activeSkill: string | null,
 ): { label: string; badgeClass: string; dotClass: string; pulse: boolean } {
   switch (status) {
+    case 'listening':
+      return {
+        label: 'ESCUCHANDO',
+        badgeClass: 'border-teal-400/45 bg-teal-500/15 text-teal-300',
+        dotClass: 'bg-teal-400',
+        pulse: true,
+      }
     case 'thinking':
       return {
         label: 'PROCESANDO',

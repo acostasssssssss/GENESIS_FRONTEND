@@ -15,6 +15,7 @@ export interface TelemetryPanelProps {
 
 const STATUS_BADGE_CLASSES: Record<AgentStatus, string> = {
   idle: 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300',
+  listening: 'border-teal-400/45 bg-teal-500/15 text-teal-300',
   thinking: 'border-indigo-400/40 bg-indigo-500/15 text-indigo-300',
   running_skill: 'border-amber-400/45 bg-amber-500/15 text-amber-300',
   speaking: 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300',

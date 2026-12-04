@@ -9,7 +9,7 @@ body,
 #root {
   height: 100%;
   margin: 0;
-  background-color: #030712;
+  background-color: #020612;
   color: #e2e8f0;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
@@ -20,6 +20,55 @@ body,
 
 .font-mono-tech {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Cámara holográfica oscura de alto contraste */
+.holo-chamber {
+  background-color: #020612;
+  background-image:
+    radial-gradient(ellipse 60% 35% at 50% 0%, rgba(0, 180, 255, 0.16) 0%, transparent 70%),
+    radial-gradient(ellipse 55% 40% at 50% 96%, rgba(14, 165, 233, 0.22) 0%, transparent 68%),
+    radial-gradient(circle at 50% 48%, rgba(2, 132, 199, 0.14) 0%, rgba(2, 6, 18, 0.94) 58%, #020612 100%),
+    linear-gradient(rgba(34, 211, 238, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+}
+
+/* Haz de luz volumétrico proyectado desde el pedestal */
+.holo-beam {
+  background: linear-gradient(
+    to top,
+    rgba(34, 211, 238, 0.34) 0%,
+    rgba(14, 165, 233, 0.14) 45%,
+    rgba(14, 165, 233, 0.02) 85%,
+    transparent 100%
+  );
+  clip-path: polygon(26% 100%, 74% 100%, 96% 0%, 4% 0%);
+  filter: blur(10px);
+}
+
+/* Tipografía holográfica luminosa */
+.holo-glow-text {
+  text-shadow:
+    0 0 8px rgba(34, 211, 238, 0.75),
+    0 0 20px rgba(14, 165, 233, 0.55),
+    0 0 38px rgba(37, 99, 235, 0.35);
+}
+
+/* Panel glassmorphism 3D para paneles laterales (Lote 4.5B) */
+.holo-glass-3d {
+  background: linear-gradient(
+    180deg,
+    rgba(6, 20, 44, 0.68) 0%,
+    rgba(2, 8, 22, 0.78) 100%
+  );
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(125, 211, 252, 0.2),
+    0 8px 32px rgba(0, 12, 32, 0.55),
+    0 0 24px rgba(14, 165, 233, 0.08);
 }
 
 .hud-grid {
