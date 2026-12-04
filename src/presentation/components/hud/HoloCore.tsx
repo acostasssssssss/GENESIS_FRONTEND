@@ -125,7 +125,7 @@ export function HoloCore({
     renderer.setClearColor(0x000000, 1)
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     renderer.toneMappingExposure = 1.18
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
     renderer.domElement.className = 'w-full h-full block pointer-events-none'
     container.appendChild(renderer.domElement)
 
@@ -161,8 +161,10 @@ export function HoloCore({
     const initialMotion = MOTION_CONFIGS[statusRef.current]
     const primaryColor = new THREE.Color(initialTheme.primary)
     const secondaryColor = new THREE.Color(initialTheme.secondary)
+    const accentColor = new THREE.Color(initialTheme.accent)
     const targetPrimary = new THREE.Color(initialTheme.primary)
     const targetSecondary = new THREE.Color(initialTheme.secondary)
+    const targetAccent = new THREE.Color(initialTheme.accent)
 
     const rootGroup = new THREE.Group()
     rootGroup.position.y = -0.05
@@ -323,46 +325,60 @@ export function HoloCore({
     const resizeObserver = new ResizeObserver(resize)
     resizeObserver.observe(container)
 
+    const clock = new THREE.Clock()
     let currentOrbitSpeed = initialMotion.orbitSpeed
+    let currentPulseSpeed = initialMotion.pulseSpeed
+    let currentPulseAmp = initialMotion.pulseAmp
     let currentBloom = initialMotion.bloomStrength
+    let currentScale = 1
+    let elapsed = 0
     let animationFrameId = 0
-    let lastTime = performance.now()
 
-    const animate = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000)
-      lastTime = now
+    const animate = () => {
+      const dt = Math.min(clock.getDelta(), 0.05)
+      elapsed += dt
 
       const st = statusRef.current
       const stTheme = HOLO_STATE_THEMES[st]
       const motionCfg = MOTION_CONFIGS[st]
-      const smooth = Math.min(1, dt * 4.5)
+
+      // Suavizado exponencial independiente de FPS
+      const colorSmooth = 1 - Math.exp(-5.0 * dt)
+      const motionSmooth = 1 - Math.exp(-4.2 * dt)
 
       targetPrimary.set(stTheme.primary)
       targetSecondary.set(stTheme.secondary)
-      primaryColor.lerp(targetPrimary, smooth)
-      secondaryColor.lerp(targetSecondary, smooth)
+      targetAccent.set(stTheme.accent)
+      primaryColor.lerp(targetPrimary, colorSmooth)
+      secondaryColor.lerp(targetSecondary, colorSmooth)
+      accentColor.lerp(targetAccent, colorSmooth)
 
-      currentOrbitSpeed += (motionCfg.orbitSpeed - currentOrbitSpeed) * smooth
-      currentBloom += (motionCfg.bloomStrength - currentBloom) * smooth
+      currentOrbitSpeed += (motionCfg.orbitSpeed - currentOrbitSpeed) * motionSmooth
+      currentPulseSpeed += (motionCfg.pulseSpeed - currentPulseSpeed) * motionSmooth
+      currentPulseAmp += (motionCfg.pulseAmp - currentPulseAmp) * motionSmooth
+      currentBloom += (motionCfg.bloomStrength - currentBloom) * motionSmooth
 
-      const t = now * 0.001
-      const pulse = 1 + Math.sin(t * motionCfg.pulseSpeed) * motionCfg.pulseAmp
+      const targetScale = 1 + Math.sin(elapsed * currentPulseSpeed) * currentPulseAmp
+      currentScale += (targetScale - currentScale) * (1 - Math.exp(-10 * dt))
 
       innerMat.color.copy(secondaryColor)
       outerMat.color.copy(primaryColor)
-      vertexPointsMat.color.copy(secondaryColor)
+      vertexPointsMat.color.copy(accentColor)
       particlesMat.color.copy(secondaryColor)
       for (const m of orbitMats) m.color.copy(primaryColor)
-      for (const m of nodeMats) m.color.copy(secondaryColor)
-      bloomPass.strength = currentBloom + Math.sin(t * motionCfg.pulseSpeed) * 0.12
+      nodeMats.forEach((m, idx) =>
+        m.color.copy(idx % 2 === 0 ? secondaryColor : accentColor),
+      )
+      bloomPass.strength =
+        currentBloom + Math.sin(elapsed * currentPulseSpeed) * 0.1
 
       innerMesh.rotation.y += dt * 0.55 * currentOrbitSpeed
       innerMesh.rotation.x += dt * 0.3 * currentOrbitSpeed
-      innerMesh.scale.setScalar(pulse)
+      innerMesh.scale.setScalar(currentScale)
 
       outerMesh.rotation.y -= dt * 0.35 * currentOrbitSpeed
       outerMesh.rotation.z += dt * 0.18 * currentOrbitSpeed
-      outerMesh.scale.setScalar(1 + (pulse - 1) * 0.6)
+      outerMesh.scale.setScalar(1 + (currentScale - 1) * 0.6)
 
       vertexPoints.rotation.copy(outerMesh.rotation)
       vertexPoints.scale.copy(outerMesh.scale)

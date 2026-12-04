@@ -41,12 +41,17 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t
 }
 
+function rgbStr(rgb: [number, number, number], alpha: number): string {
+  return `rgba(${Math.round(rgb[0])}, ${Math.round(rgb[1])}, ${Math.round(rgb[2])}, ${alpha})`
+}
+
 export function NeuralPanel({
   agentStatus,
   activeSkill,
   entries,
   lastModel,
 }: NeuralPanelProps) {
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const statusRef = useRef<AgentStatus>(agentStatus)
   statusRef.current = agentStatus
@@ -58,111 +63,165 @@ export function NeuralPanel({
     agentStatus === 'running_skill' ||
     agentStatus === 'speaking'
 
-  // Red neuronal en Canvas 2D con pulsos sinápticos, halo radial e interpolación neón
+  // Red neuronal multicolor 3D-depth en Canvas 2D con limpieza estricta
   useEffect(() => {
+    const wrap = canvasWrapRef.current
     const canvas = canvasRef.current
-    if (!canvas) return
+    if (!wrap || !canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    const width = 240
-    const height = 114
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
-    canvas.width = width * dpr
-    canvas.height = height * dpr
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    let width = 240
+    let height = 128
 
-    const nodes = Array.from({ length: 15 }, (_, i) => ({
-      x: 18 + ((i * 39) % (width - 36)),
-      y: 16 + ((i * 29) % (height - 32)),
-      vx: (i % 2 === 0 ? 1 : -1) * (0.2 + (i % 4) * 0.08),
-      vy: (i % 3 === 0 ? 1 : -1) * (0.16 + (i % 3) * 0.07),
+    const resize = () => {
+      const rect = wrap.getBoundingClientRect()
+      width = Math.max(180, Math.floor(rect.width))
+      height = Math.max(108, Math.floor(rect.height))
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+      canvas.width = Math.floor(width * dpr)
+      canvas.height = Math.floor(height * dpr)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+
+    resize()
+    const resizeObserver = new ResizeObserver(resize)
+    resizeObserver.observe(wrap)
+
+    // 18 nodos en 2 capas de profundidad (z: 0.4 fondo .. 1.0 frente) con 3 tonos
+    const nodes = Array.from({ length: 18 }, (_, i) => ({
+      x: 16 + ((i * 41) % Math.max(60, width - 32)),
+      y: 14 + ((i * 31) % Math.max(40, height - 28)),
+      vx: (i % 2 === 0 ? 1 : -1) * (12 + (i % 4) * 5),
+      vy: (i % 3 === 0 ? 1 : -1) * (10 + (i % 3) * 4),
+      depth: i % 3 === 0 ? 1.0 : i % 3 === 1 ? 0.72 : 0.45,
+      tone: (i % 3) as 0 | 1 | 2,
     }))
 
-    const currentPrimary: [number, number, number] = [
+    const curPrimary: [number, number, number] = [
       ...HOLO_STATE_THEMES[statusRef.current].primaryRgb,
     ]
-    const currentSecondary: [number, number, number] = [
+    const curSecondary: [number, number, number] = [
       ...HOLO_STATE_THEMES[statusRef.current].secondaryRgb,
     ]
+    const curAccent: [number, number, number] = [
+      ...HOLO_STATE_THEMES[statusRef.current].accentRgb,
+    ]
 
-    let animationFrameId = 0
+    let curSpeedMult = 0.8
+    let elapsed = 0
     let lastTime = performance.now()
+    let animationFrameId = 0
 
     const draw = (now: number) => {
       const dt = Math.min(0.05, (now - lastTime) / 1000)
       lastTime = now
+      elapsed += dt
 
       const st = statusRef.current
       const targetTheme = HOLO_STATE_THEMES[st]
-      const smooth = Math.min(1, dt * 5)
+      const smooth = 1 - Math.exp(-5 * dt)
 
       for (let i = 0; i < 3; i++) {
-        currentPrimary[i] = lerp(currentPrimary[i], targetTheme.primaryRgb[i], smooth)
-        currentSecondary[i] = lerp(currentSecondary[i], targetTheme.secondaryRgb[i], smooth)
+        curPrimary[i] = lerp(curPrimary[i], targetTheme.primaryRgb[i], smooth)
+        curSecondary[i] = lerp(curSecondary[i], targetTheme.secondaryRgb[i], smooth)
+        curAccent[i] = lerp(curAccent[i], targetTheme.accentRgb[i], smooth)
       }
 
-      const speedMult =
+      const targetSpeedMult =
         st === 'thinking' || st === 'running_skill'
-          ? 2.4
+          ? 2.35
           : st === 'speaking' || st === 'listening'
-            ? 1.75
-            : 0.75
+            ? 1.7
+            : st === 'error'
+              ? 2.0
+              : 0.75
+      curSpeedMult += (targetSpeedMult - curSpeedMult) * smooth
 
-      const pRgb = `${Math.round(currentPrimary[0])}, ${Math.round(currentPrimary[1])}, ${Math.round(currentPrimary[2])}`
-      const sRgb = `${Math.round(currentSecondary[0])}, ${Math.round(currentSecondary[1])}, ${Math.round(currentSecondary[2])}`
+      const tones: [number, number, number][] = [curPrimary, curSecondary, curAccent]
+      const pulseDensity =
+        st === 'thinking' || st === 'running_skill' || st === 'speaking' ? 2 : 3
 
       ctx.clearRect(0, 0, width, height)
       ctx.save()
       ctx.globalCompositeOperation = 'lighter'
 
       for (const n of nodes) {
-        n.x += n.vx * speedMult
-        n.y += n.vy * speedMult
-        if (n.x < 10 || n.x > width - 10) n.vx *= -1
-        if (n.y < 10 || n.y > height - 10) n.vy *= -1
+        n.x += n.vx * dt * curSpeedMult * n.depth
+        n.y += n.vy * dt * curSpeedMult * n.depth
+        if (n.x < 10) {
+          n.x = 10
+          n.vx = Math.abs(n.vx)
+        } else if (n.x > width - 10) {
+          n.x = width - 10
+          n.vx = -Math.abs(n.vx)
+        }
+        if (n.y < 10) {
+          n.y = 10
+          n.vy = Math.abs(n.vy)
+        } else if (n.y > height - 10) {
+          n.y = height - 10
+          n.vy = -Math.abs(n.vy)
+        }
       }
 
-      // Sinapsis luminosas + pulsos viajando por las conexiones
+      // Sinapsis con haces en degradado entre tonos + pulsos con estela
+      const maxDist = Math.min(84, width * 0.36)
       for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i]
         for (let j = i + 1; j < nodes.length; j++) {
-          const dx = nodes[i].x - nodes[j].x
-          const dy = nodes[i].y - nodes[j].y
-          const dist = Math.hypot(dx, dy)
-          if (dist < 76) {
-            const alpha = (1 - dist / 76) * 0.48
-            ctx.strokeStyle = `rgba(${pRgb}, ${alpha})`
-            ctx.lineWidth = 1.1
+          const b = nodes[j]
+          const dist = Math.hypot(a.x - b.x, a.y - b.y)
+          if (dist < maxDist) {
+            const depthAvg = (a.depth + b.depth) * 0.5
+            const alpha = (1 - dist / maxDist) * 0.52 * depthAvg
+            const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y)
+            grad.addColorStop(0, rgbStr(tones[a.tone], alpha))
+            grad.addColorStop(1, rgbStr(tones[b.tone], alpha))
+            ctx.strokeStyle = grad
+            ctx.lineWidth = 0.7 + depthAvg * 0.8
             ctx.beginPath()
-            ctx.moveTo(nodes[i].x, nodes[i].y)
-            ctx.lineTo(nodes[j].x, nodes[j].y)
+            ctx.moveTo(a.x, a.y)
+            ctx.lineTo(b.x, b.y)
             ctx.stroke()
 
-            // Pulso viajero en algunas conexiones
-            if ((i + j) % 3 === 0) {
-              const tPulse = ((now * 0.0007 * speedMult + (i + j) * 0.23) % 1)
-              const px = lerp(nodes[i].x, nodes[j].x, tPulse)
-              const py = lerp(nodes[i].y, nodes[j].y, tPulse)
-              ctx.fillStyle = `rgba(${sRgb}, 0.95)`
+            // Pulsos brillantes viajando con estela corta
+            if ((i + j) % pulseDensity === 0) {
+              const tPulse = (elapsed * 0.65 * curSpeedMult + (i * 0.17 + j * 0.11)) % 1
+              const tTail = Math.max(0, tPulse - 0.14)
+              const px = lerp(a.x, b.x, tPulse)
+              const py = lerp(a.y, b.y, tPulse)
+              const tx = lerp(a.x, b.x, tTail)
+              const ty = lerp(a.y, b.y, tTail)
+
+              ctx.strokeStyle = rgbStr(tones[b.tone], 0.85 * depthAvg)
+              ctx.lineWidth = 1.8 * depthAvg
               ctx.beginPath()
-              ctx.arc(px, py, 1.7, 0, Math.PI * 2)
+              ctx.moveTo(tx, ty)
+              ctx.lineTo(px, py)
+              ctx.stroke()
+
+              ctx.fillStyle = `rgba(255,255,255,${0.9 * depthAvg})`
+              ctx.beginPath()
+              ctx.arc(px, py, 1.5 * depthAvg, 0, Math.PI * 2)
               ctx.fill()
             }
           }
         }
       }
 
-      // Nodos con halo radial brillante
+      // Nodos multicolor con doble halo radial según profundidad
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i]
-        const r = 6 + Math.sin(now * 0.004 * speedMult + i) * 2
-        const grad = ctx.createRadialGradient(n.x, n.y, 0.5, n.x, n.y, r)
-        grad.addColorStop(0, 'rgba(255,255,255,0.95)')
-        grad.addColorStop(0.35, `rgba(${sRgb}, 0.85)`)
-        grad.addColorStop(1, `rgba(${pRgb}, 0)`)
-        ctx.fillStyle = grad
+        const baseR = (4.5 + n.depth * 4.5) + Math.sin(elapsed * 3.2 * curSpeedMult + i) * 1.4
+        const outerGrad = ctx.createRadialGradient(n.x, n.y, 0.5, n.x, n.y, baseR)
+        outerGrad.addColorStop(0, `rgba(255,255,255,${0.95 * n.depth})`)
+        outerGrad.addColorStop(0.32, rgbStr(tones[n.tone], 0.85 * n.depth))
+        outerGrad.addColorStop(0.68, rgbStr(tones[(n.tone + 1) % 3], 0.32 * n.depth))
+        outerGrad.addColorStop(1, 'rgba(0,0,0,0)')
+        ctx.fillStyle = outerGrad
         ctx.beginPath()
-        ctx.arc(n.x, n.y, r, 0, Math.PI * 2)
+        ctx.arc(n.x, n.y, baseR, 0, Math.PI * 2)
         ctx.fill()
       }
 
@@ -171,15 +230,17 @@ export function NeuralPanel({
     }
 
     animationFrameId = requestAnimationFrame(draw)
+
     return () => {
       cancelAnimationFrame(animationFrameId)
+      resizeObserver.disconnect()
     }
   }, [])
 
   const latestEntries = entries.slice(0, 3)
 
   return (
-    <aside className="holo-glass-3d holo-tilt-right rounded-xl p-4 flex flex-col justify-between gap-4 h-full min-h-[280px] lg:min-h-0 overflow-hidden">
+    <aside className="holo-glass-3d holo-tilt-right rounded-xl p-4 flex flex-col justify-between gap-3 h-full min-h-[280px] lg:min-h-0 overflow-hidden">
       {/* Cabecera */}
       <div>
         <div className="flex items-center justify-between gap-2">
@@ -201,7 +262,7 @@ export function NeuralPanel({
             : PROCESS_PHRASES[agentStatus]}
         </p>
 
-        {/* Espectro de frecuencias con gradiente vertical y glow neón */}
+        {/* Espectro de frecuencias con gradiente 3-tonos y glow neón */}
         <div
           className="mt-3 h-11 rounded-lg bg-slate-950/60 px-2.5 py-1.5 flex items-end justify-between gap-1 border transition-colors duration-700"
           style={{ borderColor: theme.border }}
@@ -209,12 +270,13 @@ export function NeuralPanel({
         >
           {SPECTRUM_BASE.map((h, idx) => {
             const targetH = isActive ? h : Math.max(5, Math.round(h * 0.35))
+            const topColor = idx % 3 === 0 ? theme.accent : theme.secondary
             return (
               <motion.span
                 key={idx}
                 className="flex-1 rounded-full"
                 style={{
-                  background: `linear-gradient(to top, ${theme.primary}, ${theme.secondary})`,
+                  background: `linear-gradient(to top, ${theme.primary}, ${topColor})`,
                   boxShadow: `0 0 8px ${theme.glow}`,
                 }}
                 animate={{
@@ -237,15 +299,16 @@ export function NeuralPanel({
         </div>
       </div>
 
-      {/* Red Neuronal Canvas 2D */}
+      {/* Red Neuronal Multicolor Canvas 2D */}
       <div
-        className="rounded-lg bg-slate-950/55 p-2 flex items-center justify-center border transition-colors duration-700"
+        ref={canvasWrapRef}
+        className="h-[128px] rounded-lg bg-slate-950/60 p-1 flex items-center justify-center border transition-colors duration-700 overflow-hidden"
         style={{ borderColor: theme.border }}
       >
         <canvas
           ref={canvasRef}
-          className="w-full h-[114px] block"
-          aria-label="Actividad neuronal de GÉNESIS"
+          className="w-full h-full block"
+          aria-label="Actividad neuronal multicolor de GÉNESIS"
         />
       </div>
 
