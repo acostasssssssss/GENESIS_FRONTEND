@@ -40,6 +40,14 @@ const httpClient = axios.create({
   },
 })
 
+export function isRequestCanceled(error: unknown): boolean {
+  if (axios.isCancel(error)) return true
+  if (error instanceof Error) {
+    return error.name === 'CanceledError' || error.name === 'AbortError'
+  }
+  return false
+}
+
 function normalizeAxiosError(error: unknown, fallbackMessage: string): GenesisApiError {
   if (axios.isAxiosError(error)) {
     const status = error.response?.status ?? null
@@ -102,6 +110,7 @@ export async function getVoices(): Promise<VoicesCatalog> {
 export async function synthesizeSpeech(
   text: string,
   voice?: string,
+  signal?: AbortSignal,
 ): Promise<Blob> {
   try {
     const response = await httpClient.post<Blob>(
@@ -110,10 +119,14 @@ export async function synthesizeSpeech(
       {
         responseType: 'blob',
         timeout: 25000,
+        signal,
       },
     )
     return response.data
   } catch (error) {
+    if (isRequestCanceled(error)) {
+      throw error
+    }
     throw normalizeAxiosError(
       error,
       'No se pudo sintetizar el audio en el servidor.',

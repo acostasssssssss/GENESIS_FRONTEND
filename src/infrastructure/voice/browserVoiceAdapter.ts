@@ -40,10 +40,15 @@ interface WindowWithSpeechRecognition extends Window {
 
 export interface StartListeningOptions {
   lang?: string
+  silenceTimeoutMs?: number
   onInterim: (text: string) => void
   onFinal: (text: string) => void
   onEnd: () => void
   onError: (msg: string) => void
+}
+
+export interface StopListeningOptions {
+  commit?: boolean
 }
 
 export interface AudioPlaybackCallbacks {
@@ -52,10 +57,20 @@ export interface AudioPlaybackCallbacks {
   onError?: (msg: string) => void
 }
 
+const DEFAULT_SILENCE_TIMEOUT_MS = 2400
+
 export class BrowserVoiceAdapter {
   private recognition: SpeechRecognitionInstance | null = null
   private currentAudio: HTMLAudioElement | null = null
   private currentObjectUrl: string | null = null
+  private currentPlaybackResolver: (() => void) | null = null
+
+  private silenceTimer: ReturnType<typeof setTimeout> | null = null
+  private finalTranscript = ''
+  private interimTranscript = ''
+  private hasDeliveredFinal = false
+  private discardOnStop = false
+  private activeOptions: StartListeningOptions | null = null
 
   private getRecognitionCtor(): SpeechRecognitionConstructor | null {
     if (typeof window === 'undefined') return null
@@ -67,6 +82,28 @@ export class BrowserVoiceAdapter {
     return this.getRecognitionCtor() !== null
   }
 
+  private clearSilenceTimer(): void {
+    if (this.silenceTimer !== null) {
+      clearTimeout(this.silenceTimer)
+      this.silenceTimer = null
+    }
+  }
+
+  private getAccumulatedText(): string {
+    return [this.finalTranscript.trim(), this.interimTranscript.trim()]
+      .filter(Boolean)
+      .join(' ')
+      .trim()
+  }
+
+  private deliverFinalOnce(): void {
+    if (this.hasDeliveredFinal || this.discardOnStop) return
+    const fullText = this.getAccumulatedText()
+    if (!fullText) return
+    this.hasDeliveredFinal = true
+    this.activeOptions?.onFinal(fullText)
+  }
+
   startListening(options: StartListeningOptions): void {
     const Ctor = this.getRecognitionCtor()
     if (!Ctor) {
@@ -74,14 +111,31 @@ export class BrowserVoiceAdapter {
       return
     }
 
-    this.stopListening()
+    this.stopListening({ commit: false })
 
     const recognition = new Ctor()
     recognition.lang = options.lang ?? 'es-CO'
-    recognition.continuous = false
+    recognition.continuous = true
     recognition.interimResults = true
 
-    let finalTranscript = ''
+    const silenceTimeoutMs =
+      options.silenceTimeoutMs ?? DEFAULT_SILENCE_TIMEOUT_MS
+
+    this.finalTranscript = ''
+    this.interimTranscript = ''
+    this.hasDeliveredFinal = false
+    this.discardOnStop = false
+    this.activeOptions = options
+
+    const scheduleSilenceCommit = () => {
+      this.clearSilenceTimer()
+      this.silenceTimer = setTimeout(() => {
+        this.silenceTimer = null
+        if (this.getAccumulatedText()) {
+          this.stopListening({ commit: true })
+        }
+      }, silenceTimeoutMs)
+    }
 
     recognition.onresult = (event: SpeechRecognitionEventLike) => {
       let interim = ''
@@ -89,18 +143,24 @@ export class BrowserVoiceAdapter {
         const result = event.results[i]
         const text = result[0]?.transcript ?? ''
         if (result.isFinal) {
-          finalTranscript += `${text} `
+          this.finalTranscript = [this.finalTranscript.trim(), text.trim()]
+            .filter(Boolean)
+            .join(' ')
         } else {
           interim += text
         }
       }
-      const preview = `${finalTranscript}${interim}`.trim()
-      if (preview) {
-        options.onInterim(preview)
+      this.interimTranscript = interim.trim()
+
+      const fullText = this.getAccumulatedText()
+      if (fullText) {
+        options.onInterim(fullText)
+        scheduleSilenceCommit()
       }
     }
 
     recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
+      this.clearSilenceTimer()
       if (event.error === 'aborted' || event.error === 'no-speech') {
         return
       }
@@ -108,28 +168,49 @@ export class BrowserVoiceAdapter {
     }
 
     recognition.onend = () => {
+      this.clearSilenceTimer()
       this.recognition = null
-      const cleaned = finalTranscript.trim()
-      if (cleaned) {
-        options.onFinal(cleaned)
+      if (!this.discardOnStop && !this.hasDeliveredFinal) {
+        this.deliverFinalOnce()
       }
-      options.onEnd()
+      this.finalTranscript = ''
+      this.interimTranscript = ''
+      const endedOptions = this.activeOptions
+      this.activeOptions = null
+      endedOptions?.onEnd()
     }
 
     this.recognition = recognition
     try {
       recognition.start()
     } catch {
+      this.clearSilenceTimer()
       this.recognition = null
+      this.activeOptions = null
       options.onError('No se pudo iniciar el reconocimiento de voz.')
       options.onEnd()
     }
   }
 
-  stopListening(): void {
+  stopListening(options: StopListeningOptions = { commit: true }): void {
+    const commit = options.commit ?? true
+    this.clearSilenceTimer()
+
+    if (!commit) {
+      this.discardOnStop = true
+      this.finalTranscript = ''
+      this.interimTranscript = ''
+    } else {
+      this.deliverFinalOnce()
+    }
+
     if (this.recognition) {
       try {
-        this.recognition.stop()
+        if (commit) {
+          this.recognition.stop()
+        } else {
+          this.recognition.abort()
+        }
       } catch {
         try {
           this.recognition.abort()
@@ -152,37 +233,50 @@ export class BrowserVoiceAdapter {
     this.currentAudio = audio
     this.currentObjectUrl = objectUrl
 
-    const cleanup = () => {
-      if (this.currentObjectUrl === objectUrl) {
-        URL.revokeObjectURL(objectUrl)
-        this.currentObjectUrl = null
+    await new Promise<void>((resolve) => {
+      let settled = false
+
+      const finish = (notifyEnd: boolean) => {
+        if (settled) return
+        settled = true
+        if (this.currentPlaybackResolver === resolveStop) {
+          this.currentPlaybackResolver = null
+        }
+        if (this.currentObjectUrl === objectUrl) {
+          URL.revokeObjectURL(objectUrl)
+          this.currentObjectUrl = null
+        }
+        if (this.currentAudio === audio) {
+          audio.onended = null
+          audio.onerror = null
+          this.currentAudio = null
+        }
+        if (notifyEnd) {
+          callbacks.onEnd?.()
+        }
+        resolve()
       }
-      if (this.currentAudio === audio) {
-        this.currentAudio = null
+
+      const resolveStop = () => finish(false)
+      this.currentPlaybackResolver = resolveStop
+
+      audio.onended = () => {
+        finish(true)
       }
-    }
 
-    audio.onended = () => {
-      cleanup()
-      callbacks.onEnd?.()
-    }
+      audio.onerror = () => {
+        callbacks.onError?.('Error reproduciendo el audio de respuesta.')
+        finish(true)
+      }
 
-    audio.onerror = () => {
-      cleanup()
-      callbacks.onError?.('Error reproduciendo el audio de respuesta.')
-      callbacks.onEnd?.()
-    }
-
-    try {
       callbacks.onStart?.()
-      await audio.play()
-    } catch {
-      cleanup()
-      callbacks.onError?.(
-        'El navegador bloqueó la reproducción automática de audio.',
-      )
-      callbacks.onEnd?.()
-    }
+      audio.play().catch(() => {
+        callbacks.onError?.(
+          'El navegador bloqueó la reproducción automática de audio.',
+        )
+        finish(true)
+      })
+    })
   }
 
   speakFallback(
@@ -225,6 +319,11 @@ export class BrowserVoiceAdapter {
     if (this.currentObjectUrl) {
       URL.revokeObjectURL(this.currentObjectUrl)
       this.currentObjectUrl = null
+    }
+    if (this.currentPlaybackResolver) {
+      const resolver = this.currentPlaybackResolver
+      this.currentPlaybackResolver = null
+      resolver()
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel()

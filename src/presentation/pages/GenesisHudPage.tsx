@@ -7,6 +7,7 @@ import {
   Sparkles,
   Square,
   Terminal,
+  X,
 } from 'lucide-react'
 import { useGenesisAgent } from '../../application/hooks/useGenesisAgent'
 import { useGenesisVoice } from '../../application/hooks/useGenesisVoice'
@@ -68,6 +69,7 @@ export function GenesisHudPage() {
     selectedVoice,
     voiceError,
     toggleListening,
+    cancelListening,
     speak,
     stopSpeaking,
     toggleVoiceEnabled,
@@ -189,7 +191,7 @@ export function GenesisHudPage() {
               className="pointer-events-auto max-w-xl px-4 py-1.5 rounded-full holo-glass-3d font-mono-tech text-xs sm:text-sm tracking-wide"
               style={{ color: activeTheme.secondary }}
             >
-              {interimTranscript || 'Escuchando...'}
+              {interimTranscript || 'Escuchando... haz pausas con calma al hablar'}
             </motion.div>
           ) : isProcessing ? (
             <motion.div
@@ -245,7 +247,7 @@ export function GenesisHudPage() {
               !isVoiceSupported
                 ? 'Tu navegador no soporta reconocimiento de voz'
                 : isListening
-                  ? 'Detener escucha'
+                  ? 'Enviar ahora'
                   : 'Hablar con GÉNESIS'
             }
             style={{
@@ -268,6 +270,17 @@ export function GenesisHudPage() {
               <Mic className="w-5 h-5" />
             )}
           </motion.button>
+
+          {isListening && (
+            <button
+              type="button"
+              onClick={cancelListening}
+              title="Cancelar dictado"
+              className="w-9 h-9 rounded-full border border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
 
           {isSpeaking && (
             <button

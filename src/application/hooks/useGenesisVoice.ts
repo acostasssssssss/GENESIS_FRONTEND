@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { VoiceOption } from '../../domain/entities/voice'
 import {
   getVoices,
+  isRequestCanceled,
   synthesizeSpeech,
 } from '../../infrastructure/http/genesisApiClient'
 import { BrowserVoiceAdapter } from '../../infrastructure/voice/browserVoiceAdapter'
 
 const VOICE_ENABLED_KEY = 'genesis_voice_enabled'
 const VOICE_ID_KEY = 'genesis_voice_id'
-const FALLBACK_DEFAULT_VOICE = 'es-CO-GonzaloNeural'
+const FALLBACK_DEFAULT_VOICE = 'es-CO-SalomeNeural'
 
 export interface UseGenesisVoiceOptions {
   onTranscriptReady: (text: string) => void
@@ -24,6 +25,7 @@ export interface UseGenesisVoiceResult {
   selectedVoice: string
   voiceError: string | null
   toggleListening: () => void
+  cancelListening: () => void
   speak: (text: string) => Promise<void>
   stopSpeaking: () => void
   toggleVoiceEnabled: () => void
@@ -48,6 +50,72 @@ function readStoredVoiceId(): string {
   }
 }
 
+/**
+ * Limpia Markdown básico y divide en oraciones hablables sin cortar
+ * abreviaturas, horas (a. m. / p. m.) ni números/versiones decimales.
+ */
+export function splitTextForSpeech(rawText: string): string[] {
+  let cleaned = rawText
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*•]\s+/gm, '')
+    .replace(/(\*\*|__|\*|_)/g, '')
+    .replace(/\r\n/g, '\n')
+    .trim()
+
+  if (!cleaned) return []
+
+  // Proteger puntos en decimales/versiones (ej. 18.0, v0.1.0), horas (a. m., p. m.) y abreviaturas comunes
+  const DOT_PLACEHOLDER = '\uE000'
+  cleaned = cleaned
+    .replace(/(\d)\.(\d)/g, `$1${DOT_PLACEHOLDER}$2`)
+    .replace(/\b(a|p)\.\s*m\./gi, (m) => m.replace(/\./g, DOT_PLACEHOLDER))
+    .replace(
+      /\b(Dr|Dra|Sr|Sra|Srta|Ing|Lic|Prof|etc|ej|pág|núm|vs|Ud|Uds)\./gi,
+      `$1${DOT_PLACEHOLDER}`,
+    )
+
+  // Dividir por saltos de línea y puntuación final de oración
+  const rawSegments = cleaned
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) =>
+      s
+        .replace(new RegExp(DOT_PLACEHOLDER, 'g'), '.')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
+    .filter(Boolean)
+
+  if (rawSegments.length <= 1) {
+    return rawSegments
+  }
+
+  // Mantener la primera frase ágil; agrupar fragmentos posteriores muy cortos (< 25 chars)
+  const merged: string[] = [rawSegments[0]]
+  let pendingShort = ''
+
+  for (let i = 1; i < rawSegments.length; i++) {
+    const candidate = pendingShort
+      ? `${pendingShort} ${rawSegments[i]}`
+      : rawSegments[i]
+
+    if (candidate.length < 25 && i < rawSegments.length - 1) {
+      pendingShort = candidate
+    } else {
+      merged.push(candidate)
+      pendingShort = ''
+    }
+  }
+
+  if (pendingShort) {
+    merged[merged.length - 1] = `${merged[merged.length - 1]} ${pendingShort}`
+  }
+
+  return merged
+}
+
 export function useGenesisVoice({
   onTranscriptReady,
 }: UseGenesisVoiceOptions): UseGenesisVoiceResult {
@@ -58,6 +126,9 @@ export function useGenesisVoice({
 
   const onTranscriptRef = useRef(onTranscriptReady)
   onTranscriptRef.current = onTranscriptReady
+
+  const playbackRunIdRef = useRef(0)
+  const abortControllerRef = useRef<AbortController | null>(null)
 
   const [isSupported] = useState<boolean>(() =>
     adapterRef.current ? adapterRef.current.isRecognitionSupported() : false,
@@ -79,6 +150,16 @@ export function useGenesisVoice({
 
   const selectedVoiceRef = useRef(selectedVoice)
   selectedVoiceRef.current = selectedVoice
+
+  const stopSpeaking = useCallback(() => {
+    playbackRunIdRef.current += 1
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+      abortControllerRef.current = null
+    }
+    adapterRef.current?.stopSpeaking()
+    setIsSpeaking(false)
+  }, [])
 
   useEffect(() => {
     let isMounted = true
@@ -102,14 +183,20 @@ export function useGenesisVoice({
 
     return () => {
       isMounted = false
-      adapterRef.current?.stopListening()
+      playbackRunIdRef.current += 1
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+        abortControllerRef.current = null
+      }
+      adapterRef.current?.stopListening({ commit: false })
       adapterRef.current?.stopSpeaking()
     }
   }, [])
 
-  const stopSpeaking = useCallback(() => {
-    adapterRef.current?.stopSpeaking()
-    setIsSpeaking(false)
+  const cancelListening = useCallback(() => {
+    adapterRef.current?.stopListening({ commit: false })
+    setIsListening(false)
+    setInterimTranscript('')
   }, [])
 
   const toggleListening = useCallback(() => {
@@ -117,21 +204,21 @@ export function useGenesisVoice({
     if (!adapter) return
 
     if (isListening) {
-      adapter.stopListening()
+      adapter.stopListening({ commit: true })
       setIsListening(false)
       setInterimTranscript('')
       return
     }
 
-    // Barge-in: cortar audio si GÉNESIS está hablando
-    adapter.stopSpeaking()
-    setIsSpeaking(false)
+    // Barge-in instantáneo: abortar TTS en curso antes de escuchar
+    stopSpeaking()
     setVoiceError(null)
     setInterimTranscript('')
     setIsListening(true)
 
     adapter.startListening({
       lang: 'es-CO',
+      silenceTimeoutMs: 2400,
       onInterim: (text) => {
         setInterimTranscript(text)
       },
@@ -151,35 +238,101 @@ export function useGenesisVoice({
         setInterimTranscript('')
       },
     })
-  }, [isListening])
+  }, [isListening, stopSpeaking])
 
-  const speak = useCallback(async (text: string) => {
-    const cleaned = text.trim()
-    if (!isVoiceEnabledRef.current || !cleaned || !adapterRef.current) return
+  const speak = useCallback(
+    async (text: string) => {
+      const adapter = adapterRef.current
+      if (!isVoiceEnabledRef.current || !adapter) return
 
-    const adapter = adapterRef.current
-    setVoiceError(null)
+      const chunks = splitTextForSpeech(text)
+      if (chunks.length === 0) return
 
-    try {
-      const audioBlob = await synthesizeSpeech(cleaned, selectedVoiceRef.current)
-      if (!isVoiceEnabledRef.current) return
-      await adapter.playAudioBlob(audioBlob, {
-        onStart: () => setIsSpeaking(true),
-        onEnd: () => setIsSpeaking(false),
-        onError: (msg) => {
-          setVoiceError(msg)
-          setIsSpeaking(false)
-        },
-      })
-    } catch {
-      if (!isVoiceEnabledRef.current) return
-      setVoiceError('Usando voz local de respaldo del navegador.')
-      adapter.speakFallback(cleaned, {
-        onStart: () => setIsSpeaking(true),
-        onEnd: () => setIsSpeaking(false),
-      })
-    }
-  }, [])
+      stopSpeaking()
+
+      const controller = new AbortController()
+      abortControllerRef.current = controller
+      const runId = playbackRunIdRef.current
+      const voiceId = selectedVoiceRef.current
+
+      const isAborted = () =>
+        runId !== playbackRunIdRef.current ||
+        controller.signal.aborted ||
+        !isVoiceEnabledRef.current
+
+      setVoiceError(null)
+
+      // Mapa de promesas pre-cargadas para mantener siempre 1 frase adelantada
+      const prefetchMap = new Map<number, Promise<Blob>>()
+      const ensurePrefetch = (index: number) => {
+        if (index < chunks.length && !prefetchMap.has(index)) {
+          prefetchMap.set(
+            index,
+            synthesizeSpeech(chunks[index], voiceId, controller.signal),
+          )
+        }
+      }
+
+      // Pre-carga inicial: frase 0 y frase 1 en paralelo
+      ensurePrefetch(0)
+      ensurePrefetch(1)
+
+      let startedSpeaking = false
+
+      for (let i = 0; i < chunks.length; i++) {
+        if (isAborted()) return
+
+        // Asegurar la siguiente frase pre-cargada mientras reproducimos la actual
+        ensurePrefetch(i + 1)
+
+        let audioBlob: Blob
+        try {
+          audioBlob = await prefetchMap.get(i)!
+        } catch (err) {
+          if (isAborted() || isRequestCanceled(err)) {
+            return
+          }
+          // Fallback automático con el texto restante para que GÉNESIS nunca se quede muda
+          const remainingText = chunks.slice(i).join(' ')
+          setVoiceError('Usando voz local de respaldo del navegador.')
+          adapter.speakFallback(remainingText, {
+            onStart: () => {
+              if (!isAborted()) setIsSpeaking(true)
+            },
+            onEnd: () => {
+              if (runId === playbackRunIdRef.current) {
+                setIsSpeaking(false)
+              }
+            },
+          })
+          return
+        }
+
+        if (isAborted()) return
+
+        if (!startedSpeaking) {
+          startedSpeaking = true
+          setIsSpeaking(true)
+        }
+
+        await adapter.playAudioBlob(audioBlob, {
+          onError: (msg) => {
+            if (!isAborted()) setVoiceError(msg)
+          },
+        })
+
+        if (isAborted()) return
+      }
+
+      if (runId === playbackRunIdRef.current) {
+        setIsSpeaking(false)
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null
+        }
+      }
+    },
+    [stopSpeaking],
+  )
 
   const toggleVoiceEnabled = useCallback(() => {
     setIsVoiceEnabled((prev) => {
@@ -191,12 +344,11 @@ export function useGenesisVoice({
         // Ignore storage errors
       }
       if (!next) {
-        adapterRef.current?.stopSpeaking()
-        setIsSpeaking(false)
+        stopSpeaking()
       }
       return next
     })
-  }, [])
+  }, [stopSpeaking])
 
   const setSelectedVoice = useCallback((voiceId: string) => {
     setSelectedVoiceState(voiceId)
@@ -218,6 +370,7 @@ export function useGenesisVoice({
     selectedVoice,
     voiceError,
     toggleListening,
+    cancelListening,
     speak,
     stopSpeaking,
     toggleVoiceEnabled,
