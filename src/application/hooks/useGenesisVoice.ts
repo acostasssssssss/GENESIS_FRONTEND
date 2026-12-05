@@ -6,6 +6,11 @@ import {
   synthesizeSpeech,
 } from '../../infrastructure/http/genesisApiClient'
 import { BrowserVoiceAdapter } from '../../infrastructure/voice/browserVoiceAdapter'
+import {
+  isNativeVoiceCaptureSupported,
+  transcribeAudioBlob,
+  VoiceRecorderController,
+} from './voiceRecorder'
 
 const VOICE_ENABLED_KEY = 'genesis_voice_enabled'
 const VOICE_ID_KEY = 'genesis_voice_id'
@@ -18,6 +23,7 @@ export interface UseGenesisVoiceOptions {
 export interface UseGenesisVoiceResult {
   isSupported: boolean
   isListening: boolean
+  isTranscribing: boolean
   isSpeaking: boolean
   isVoiceEnabled: boolean
   interimTranscript: string
@@ -124,16 +130,21 @@ export function useGenesisVoice({
     adapterRef.current = new BrowserVoiceAdapter()
   }
 
+  const recorderRef = useRef<VoiceRecorderController | null>(null)
+  if (!recorderRef.current) {
+    recorderRef.current = new VoiceRecorderController()
+  }
+
   const onTranscriptRef = useRef(onTranscriptReady)
   onTranscriptRef.current = onTranscriptReady
 
   const playbackRunIdRef = useRef(0)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const transcribeAbortRef = useRef<AbortController | null>(null)
 
-  const [isSupported] = useState<boolean>(() =>
-    adapterRef.current ? adapterRef.current.isRecognitionSupported() : false,
-  )
+  const [isSupported] = useState<boolean>(() => isNativeVoiceCaptureSupported())
   const [isListening, setIsListening] = useState(false)
+  const [isTranscribing, setIsTranscribing] = useState(false)
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [isVoiceEnabled, setIsVoiceEnabled] = useState<boolean>(() =>
     readStoredVoiceEnabled(),
@@ -188,23 +199,33 @@ export function useGenesisVoice({
         abortControllerRef.current.abort()
         abortControllerRef.current = null
       }
-      adapterRef.current?.stopListening({ commit: false })
+      if (transcribeAbortRef.current) {
+        transcribeAbortRef.current.abort()
+        transcribeAbortRef.current = null
+      }
+      recorderRef.current?.dispose()
       adapterRef.current?.stopSpeaking()
     }
   }, [])
 
   const cancelListening = useCallback(() => {
-    adapterRef.current?.stopListening({ commit: false })
+    if (transcribeAbortRef.current) {
+      transcribeAbortRef.current.abort()
+      transcribeAbortRef.current = null
+    }
+    recorderRef.current?.stop({ commit: false, reason: 'manual' })
     setIsListening(false)
+    setIsTranscribing(false)
     setInterimTranscript('')
   }, [])
 
   const toggleListening = useCallback(() => {
-    const adapter = adapterRef.current
-    if (!adapter) return
+    const recorder = recorderRef.current
+    if (!recorder || isTranscribing) return
 
     if (isListening) {
-      adapter.stopListening({ commit: true })
+      // Corte manual: detiene la grabación y transcribe lo capturado hasta ahora
+      recorder.stop({ commit: true })
       setIsListening(false)
       setInterimTranscript('')
       return
@@ -212,23 +233,52 @@ export function useGenesisVoice({
 
     // Barge-in instantáneo: abortar TTS en curso antes de escuchar
     stopSpeaking()
+    if (transcribeAbortRef.current) {
+      transcribeAbortRef.current.abort()
+      transcribeAbortRef.current = null
+    }
     setVoiceError(null)
     setInterimTranscript('')
     setIsListening(true)
 
-    adapter.startListening({
-      lang: 'es-CO',
-      silenceTimeoutMs: 2400,
-      onInterim: (text) => {
-        setInterimTranscript(text)
+    void recorder.start({
+      onSpeechDetected: () => {
+        setInterimTranscript('Capturando voz...')
       },
-      onFinal: (text) => {
+      onRecordingComplete: (blob, filename) => {
+        setIsListening(false)
         setInterimTranscript('')
-        if (text.trim()) {
-          onTranscriptRef.current(text.trim())
-        }
+        setIsTranscribing(true)
+
+        const controller = new AbortController()
+        transcribeAbortRef.current = controller
+
+        void transcribeAudioBlob(blob, filename, controller.signal)
+          .then((text) => {
+            if (transcribeAbortRef.current !== controller) return
+            if (text) {
+              onTranscriptRef.current(text)
+            }
+          })
+          .catch((err) => {
+            if (err instanceof DOMException && err.name === 'AbortError') {
+              return
+            }
+            if (transcribeAbortRef.current !== controller) return
+            const message =
+              err instanceof Error && err.message
+                ? err.message
+                : 'No se pudo transcribir el audio.'
+            setVoiceError(message)
+          })
+          .finally(() => {
+            if (transcribeAbortRef.current === controller) {
+              transcribeAbortRef.current = null
+              setIsTranscribing(false)
+            }
+          })
       },
-      onEnd: () => {
+      onRecordingCanceled: () => {
         setIsListening(false)
         setInterimTranscript('')
       },
@@ -238,7 +288,7 @@ export function useGenesisVoice({
         setInterimTranscript('')
       },
     })
-  }, [isListening, stopSpeaking])
+  }, [isListening, isTranscribing, stopSpeaking])
 
   const speak = useCallback(
     async (text: string) => {
@@ -363,6 +413,7 @@ export function useGenesisVoice({
   return {
     isSupported,
     isListening,
+    isTranscribing,
     isSpeaking,
     isVoiceEnabled,
     interimTranscript,
