@@ -9,12 +9,13 @@ import type {
   AgentStatus,
   ConnectionState,
 } from '../../../domain/entities/agent'
-import { HOLO_STATE_THEMES } from '../../theme/holoTheme'
+import { HOLO_STATE_THEMES, type HoloTheme } from '../../theme/holoTheme'
 
 export interface HoloCoreProps {
   status: AgentStatus
   connectionState: ConnectionState
   activeSkill: string | null
+  theme?: HoloTheme
 }
 
 interface StateMotionConfig {
@@ -96,6 +97,7 @@ export function HoloCore({
   status,
   connectionState,
   activeSkill,
+  theme: themeProp,
 }: HoloCoreProps) {
   const mountRef = useRef<HTMLDivElement | null>(null)
   const statusRef = useRef<AgentStatus>(status)
@@ -103,7 +105,9 @@ export function HoloCore({
 
   const [webglFailed, setWebglFailed] = useState(false)
 
-  const theme = HOLO_STATE_THEMES[status]
+  const theme = themeProp ?? HOLO_STATE_THEMES[status]
+  const themeRef = useRef<HoloTheme>(theme)
+  themeRef.current = theme
   const isConnected = connectionState === 'connected'
 
   useEffect(() => {
@@ -157,7 +161,7 @@ export function HoloCore({
     const glowTexture = createGlowSpriteTexture()
     disposables.textures.push(glowTexture)
 
-    const initialTheme = HOLO_STATE_THEMES[statusRef.current]
+    const initialTheme = themeRef.current
     const initialMotion = MOTION_CONFIGS[statusRef.current]
     const primaryColor = new THREE.Color(initialTheme.primary)
     const secondaryColor = new THREE.Color(initialTheme.secondary)
@@ -339,11 +343,11 @@ export function HoloCore({
       elapsed += dt
 
       const st = statusRef.current
-      const stTheme = HOLO_STATE_THEMES[st]
+      const stTheme = themeRef.current
       const motionCfg = MOTION_CONFIGS[st]
 
-      // Suavizado exponencial independiente de FPS
-      const colorSmooth = 1 - Math.exp(-5.0 * dt)
+      // Suavizado exponencial independiente de FPS (mezcla cromática orgánica)
+      const colorSmooth = 1 - Math.exp(-2.2 * dt)
       const motionSmooth = 1 - Math.exp(-4.2 * dt)
 
       targetPrimary.set(stTheme.primary)
@@ -431,7 +435,7 @@ export function HoloCore({
           GÉNESIS
         </h2>
         <p
-          className="mt-0.5 font-mono-tech text-[10px] sm:text-[11px] tracking-[0.3em] uppercase transition-colors duration-700"
+          className="mt-0.5 font-mono-tech text-[10px] sm:text-[11px] tracking-[0.3em] uppercase transition-colors duration-1000"
           style={{ color: theme.secondary }}
         >
           TU ASISTENTE VIRTUAL
@@ -464,7 +468,7 @@ export function HoloCore({
       >
         <svg
           viewBox="0 0 100 100"
-          className="w-20 h-20 sm:w-24 sm:h-24 transition-all duration-700"
+          className="w-20 h-20 sm:w-24 sm:h-24 transition-all duration-1000"
           style={{
             filter: `drop-shadow(0 0 22px ${theme.secondary})`,
           }}
@@ -475,6 +479,7 @@ export function HoloCore({
             fill="rgba(2, 10, 28, 0.56)"
             stroke={theme.secondary}
             strokeWidth="2.4"
+            className="transition-colors duration-1000"
           />
           <polygon
             points="50,14 81,32 81,68 50,86 19,68 19,32"
@@ -482,6 +487,7 @@ export function HoloCore({
             stroke={theme.primary}
             strokeOpacity="0.7"
             strokeWidth="1.2"
+            className="transition-colors duration-1000"
           />
           <text
             x="50"
@@ -525,7 +531,7 @@ export function HoloCore({
         <div className="relative flex items-center justify-center w-60 sm:w-72 h-7">
           <div className="holo-pedestal-glow absolute w-56 h-5 rounded-full" />
           <div
-            className="absolute w-56 sm:w-64 h-11 rounded-full border-2 transition-colors duration-700"
+            className="absolute w-56 sm:w-64 h-11 rounded-full border-2 transition-colors duration-1000"
             style={{
               transform: 'perspective(320px) rotateX(75deg)',
               borderColor: theme.secondary,
@@ -533,7 +539,7 @@ export function HoloCore({
             }}
           />
           <div
-            className="absolute w-36 sm:w-44 h-7 rounded-full border transition-colors duration-700"
+            className="absolute w-36 sm:w-44 h-7 rounded-full border transition-colors duration-1000"
             style={{
               transform: 'perspective(320px) rotateX(75deg)',
               borderColor: theme.primary,
@@ -550,8 +556,8 @@ export function HoloCore({
                 <span
                   className={
                     isActive
-                      ? 'font-semibold holo-glow-text transition-colors duration-500'
-                      : 'text-slate-600 transition-colors duration-500'
+                      ? 'font-semibold holo-glow-text transition-colors duration-1000'
+                      : 'text-slate-600 transition-colors duration-1000'
                   }
                   style={isActive ? { color: theme.secondary } : undefined}
                 >

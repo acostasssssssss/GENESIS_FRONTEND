@@ -19,7 +19,15 @@ import { MemoryDrawer } from '../components/hud/MemoryDrawer'
 import { NeuralPanel } from '../components/hud/NeuralPanel'
 import { StatusHeader } from '../components/hud/StatusHeader'
 import { TelemetryPanel } from '../components/hud/TelemetryPanel'
-import { HOLO_STATE_THEMES } from '../theme/holoTheme'
+import {
+  HOLO_STATE_THEMES,
+  pickAutonomousHoloTheme,
+  type HoloTheme,
+} from '../theme/holoTheme'
+
+const THEME_CHANGE_COOLDOWN_MS = 2800
+const IDLE_DRIFT_MIN_MS = 15000
+const IDLE_DRIFT_MAX_MS = 24000
 
 function renderCleanSubtitle(text: string): ReactNode[] {
   const tokens = text.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*)/g)
@@ -46,9 +54,14 @@ export function GenesisHudPage() {
   const [isConsoleOpen, setIsConsoleOpen] = useState(false)
   const [isMemoryOpen, setIsMemoryOpen] = useState(false)
   const [showReplySubtitle, setShowReplySubtitle] = useState(false)
+  const [autonomousTheme, setAutonomousTheme] = useState<HoloTheme>(
+    () => HOLO_STATE_THEMES.idle,
+  )
   const lastSpokenIdRef = useRef<string | null>(null)
   const lastMemorySyncTelemetryIdRef = useRef<string | null>(null)
   const wasSpeakingRef = useRef(false)
+  const lastThemeChangeAtRef = useRef<number>(Date.now())
+  const prevStatusRef = useRef<AgentStatus>('idle')
 
   const {
     connectionState,
@@ -177,7 +190,61 @@ export function GenesisHudPage() {
       ? 'speaking'
       : agentStatus
 
-  const activeTheme = HOLO_STATE_THEMES[effectiveAgentStatus]
+  // Cambio controlado por transición de estado con cooldown anti-discoteca (2800 ms)
+  useEffect(() => {
+    const previousStatus = prevStatusRef.current
+    prevStatusRef.current = effectiveAgentStatus
+
+    if (
+      previousStatus === effectiveAgentStatus ||
+      effectiveAgentStatus === 'error'
+    ) {
+      return
+    }
+
+    const now = Date.now()
+    if (now - lastThemeChangeAtRef.current < THEME_CHANGE_COOLDOWN_MS) {
+      return
+    }
+
+    lastThemeChangeAtRef.current = now
+    setAutonomousTheme((prev) => pickAutonomousHoloTheme(prev.primary))
+  }, [effectiveAgentStatus])
+
+  // Deriva lenta y orgánica mientras GÉNESIS está en reposo (15s - 24s)
+  useEffect(() => {
+    if (effectiveAgentStatus !== 'idle') return
+
+    let driftTimer: ReturnType<typeof setTimeout> | null = null
+    let cancelled = false
+
+    const scheduleDrift = () => {
+      const delayMs =
+        IDLE_DRIFT_MIN_MS +
+        Math.floor(Math.random() * (IDLE_DRIFT_MAX_MS - IDLE_DRIFT_MIN_MS + 1))
+
+      driftTimer = setTimeout(() => {
+        if (cancelled) return
+        lastThemeChangeAtRef.current = Date.now()
+        setAutonomousTheme((prev) => pickAutonomousHoloTheme(prev.primary))
+        scheduleDrift()
+      }, delayMs)
+    }
+
+    scheduleDrift()
+
+    return () => {
+      cancelled = true
+      if (driftTimer !== null) {
+        clearTimeout(driftTimer)
+      }
+    }
+  }, [effectiveAgentStatus])
+
+  const activeTheme: HoloTheme =
+    effectiveAgentStatus === 'error'
+      ? HOLO_STATE_THEMES.error
+      : autonomousTheme
   const themeVars = {
     '--holo-primary': activeTheme.primary,
     '--holo-secondary': activeTheme.secondary,
@@ -256,6 +323,7 @@ export function GenesisHudPage() {
             status={effectiveAgentStatus}
             connectionState={connectionState}
             activeSkill={activeSkill}
+            theme={activeTheme}
           />
         </section>
 
