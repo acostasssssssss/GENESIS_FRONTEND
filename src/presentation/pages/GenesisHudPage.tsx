@@ -68,6 +68,7 @@ export function GenesisHudPage() {
   const {
     isSupported: isVoiceSupported,
     isListening,
+    isTranscribing,
     isSpeaking,
     isVoiceEnabled,
     interimTranscript,
@@ -189,11 +190,13 @@ export function GenesisHudPage() {
     .find((m) => m.role === 'assistant')
 
   const isProcessing =
+    isTranscribing ||
     effectiveAgentStatus === 'thinking' ||
     effectiveAgentStatus === 'running_skill'
 
   const bannerError = lastError ?? voiceError
-  const isMicDisabled = !isVoiceSupported || connectionState !== 'connected'
+  const isMicDisabled =
+    !isVoiceSupported || isTranscribing || connectionState !== 'connected'
 
   return (
     <div
@@ -280,7 +283,7 @@ export function GenesisHudPage() {
               className="pointer-events-auto max-w-xl px-4 py-1.5 rounded-full holo-glass-3d font-mono-tech text-xs sm:text-sm tracking-wide"
               style={{ color: activeTheme.secondary }}
             >
-              {interimTranscript || 'Escuchando... haz pausas con calma al hablar'}
+              {interimTranscript || 'Escuchando... habla ahora (pausa para enviar)'}
             </motion.div>
           ) : isProcessing ? (
             <motion.div
@@ -291,9 +294,11 @@ export function GenesisHudPage() {
               className="pointer-events-auto max-w-xl px-4 py-1.5 rounded-full holo-glass-3d font-mono-tech text-xs tracking-wider"
               style={{ color: activeTheme.secondary }}
             >
-              {effectiveAgentStatus === 'running_skill' && activeSkill
-                ? `Ejecutando herramienta: ${activeSkill}...`
-                : 'GÉNESIS está procesando tu solicitud...'}
+              {isTranscribing
+                ? 'Transcribiendo voz...'
+                : effectiveAgentStatus === 'running_skill' && activeSkill
+                  ? `Ejecutando herramienta: ${activeSkill}...`
+                  : 'GÉNESIS está procesando tu solicitud...'}
             </motion.div>
           ) : (
             showReplySubtitle &&
@@ -336,10 +341,12 @@ export function GenesisHudPage() {
             onClick={toggleListening}
             title={
               !isVoiceSupported
-                ? 'Tu navegador no soporta reconocimiento de voz'
-                : isListening
-                  ? 'Enviar ahora'
-                  : 'Hablar con GÉNESIS'
+                ? 'Tu navegador no soporta captura de audio'
+                : isTranscribing
+                  ? 'Transcribiendo voz...'
+                  : isListening
+                    ? 'Detener y enviar ahora'
+                    : 'Hablar con GÉNESIS'
             }
             style={{
               borderColor: activeTheme.secondary,
