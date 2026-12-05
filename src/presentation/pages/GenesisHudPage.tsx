@@ -22,6 +22,7 @@ import { TelemetryPanel } from '../components/hud/TelemetryPanel'
 import {
   HOLO_STATE_THEMES,
   pickAutonomousHoloTheme,
+  toMonochromeHoloTheme,
   type HoloTheme,
 } from '../theme/holoTheme'
 
@@ -244,7 +245,9 @@ export function GenesisHudPage() {
   const activeTheme: HoloTheme =
     effectiveAgentStatus === 'error'
       ? HOLO_STATE_THEMES.error
-      : autonomousTheme
+      : effectiveAgentStatus === 'speaking'
+        ? toMonochromeHoloTheme(autonomousTheme)
+        : autonomousTheme
   const themeVars = {
     '--holo-primary': activeTheme.primary,
     '--holo-secondary': activeTheme.secondary,

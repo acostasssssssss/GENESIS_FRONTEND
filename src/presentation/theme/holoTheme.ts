@@ -15,44 +15,52 @@ export interface HoloStateTheme {
 export type HoloTheme = HoloStateTheme
 
 interface HoloPaletteColor {
-  name: string
+  name: 'azul' | 'verde_arrecife' | 'rojo' | 'purpura' | 'amarillo'
   hex: string
   rgb: [number, number, number]
 }
 
-export const AUTONOMOUS_HOLO_PALETTE: readonly HoloPaletteColor[] = [
-  { name: 'azul', hex: '#00a8ff', rgb: [0, 168, 255] },
-  { name: 'verde_arrecife', hex: '#00f5d4', rgb: [0, 245, 212] },
-  { name: 'rojo', hex: '#ff2a5f', rgb: [255, 42, 95] },
-  { name: 'purpura', hex: '#a855f7', rgb: [168, 85, 247] },
-  { name: 'amarillo', hex: '#facc15', rgb: [250, 204, 21] },
-] as const
-
-function pickRandomItem<T>(items: readonly T[]): T {
-  const index = Math.floor(Math.random() * items.length)
-  return items[index]
+const PALETTE_BY_NAME: Record<HoloPaletteColor['name'], HoloPaletteColor> = {
+  azul: { name: 'azul', hex: '#00a8ff', rgb: [0, 168, 255] },
+  verde_arrecife: {
+    name: 'verde_arrecife',
+    hex: '#00f5d4',
+    rgb: [0, 245, 212],
+  },
+  rojo: { name: 'rojo', hex: '#ff2a5f', rgb: [255, 42, 95] },
+  purpura: { name: 'purpura', hex: '#a855f7', rgb: [168, 85, 247] },
+  amarillo: { name: 'amarillo', hex: '#facc15', rgb: [250, 204, 21] },
 }
 
-export function pickAutonomousHoloTheme(
-  previousPrimaryHex?: string,
+export const AUTONOMOUS_HOLO_PALETTE: readonly HoloPaletteColor[] = [
+  PALETTE_BY_NAME.azul,
+  PALETTE_BY_NAME.verde_arrecife,
+  PALETTE_BY_NAME.rojo,
+  PALETTE_BY_NAME.purpura,
+  PALETTE_BY_NAME.amarillo,
+] as const
+
+interface HarmonicPresetSpec {
+  primary: HoloPaletteColor['name']
+  secondary: HoloPaletteColor['name']
+  accent: HoloPaletteColor['name']
+}
+
+export const HARMONIC_HOLO_PRESETS: readonly HarmonicPresetSpec[] = [
+  { primary: 'azul', secondary: 'verde_arrecife', accent: 'azul' },
+  { primary: 'verde_arrecife', secondary: 'purpura', accent: 'azul' },
+  { primary: 'purpura', secondary: 'azul', accent: 'purpura' },
+  { primary: 'rojo', secondary: 'purpura', accent: 'rojo' },
+  { primary: 'rojo', secondary: 'azul', accent: 'rojo' },
+  { primary: 'amarillo', secondary: 'rojo', accent: 'amarillo' },
+  { primary: 'amarillo', secondary: 'purpura', accent: 'amarillo' },
+] as const
+
+function buildHoloThemeFromColors(
+  primary: HoloPaletteColor,
+  secondary: HoloPaletteColor,
+  accent: HoloPaletteColor,
 ): HoloTheme {
-  const normalizedPrev = previousPrimaryHex?.trim().toLowerCase()
-
-  const primaryPool = AUTONOMOUS_HOLO_PALETTE.filter(
-    (c) => c.hex.toLowerCase() !== normalizedPrev,
-  )
-  const primary = pickRandomItem(
-    primaryPool.length > 0 ? primaryPool : AUTONOMOUS_HOLO_PALETTE,
-  )
-
-  const secondaryPool = AUTONOMOUS_HOLO_PALETTE.filter(
-    (c) => c.hex !== primary.hex,
-  )
-  const secondary = pickRandomItem(secondaryPool)
-
-  const accentPool = secondaryPool.filter((c) => c.hex !== secondary.hex)
-  const accent = pickRandomItem(accentPool)
-
   const [pr, pg, pb] = primary.rgb
   const [sr, sg, sb] = secondary.rgb
 
@@ -66,6 +74,48 @@ export function pickAutonomousHoloTheme(
     glow: `rgba(${pr}, ${pg}, ${pb}, 0.58)`,
     border: `rgba(${sr}, ${sg}, ${sb}, 0.48)`,
     softBg: `rgba(${pr}, ${pg}, ${pb}, 0.15)`,
+  }
+}
+
+function pickRandomItem<T>(items: readonly T[]): T {
+  const index = Math.floor(Math.random() * items.length)
+  return items[index]
+}
+
+export function pickAutonomousHoloTheme(
+  previousPrimaryHex?: string,
+): HoloTheme {
+  const normalizedPrev = previousPrimaryHex?.trim().toLowerCase()
+
+  const candidatePresets = HARMONIC_HOLO_PRESETS.filter(
+    (preset) =>
+      PALETTE_BY_NAME[preset.primary].hex.toLowerCase() !== normalizedPrev,
+  )
+  const chosen = pickRandomItem(
+    candidatePresets.length > 0 ? candidatePresets : HARMONIC_HOLO_PRESETS,
+  )
+
+  return buildHoloThemeFromColors(
+    PALETTE_BY_NAME[chosen.primary],
+    PALETTE_BY_NAME[chosen.secondary],
+    PALETTE_BY_NAME[chosen.accent],
+  )
+}
+
+export function toMonochromeHoloTheme(theme: HoloTheme): HoloTheme {
+  const [r, g, b] = theme.primaryRgb
+  const solidRgb: [number, number, number] = [r, g, b]
+
+  return {
+    primary: theme.primary,
+    secondary: theme.primary,
+    accent: theme.primary,
+    primaryRgb: [...solidRgb] as [number, number, number],
+    secondaryRgb: [...solidRgb] as [number, number, number],
+    accentRgb: [...solidRgb] as [number, number, number],
+    glow: `rgba(${r}, ${g}, ${b}, 0.58)`,
+    border: `rgba(${r}, ${g}, ${b}, 0.48)`,
+    softBg: `rgba(${r}, ${g}, ${b}, 0.15)`,
   }
 }
 
