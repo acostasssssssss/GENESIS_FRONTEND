@@ -1,9 +1,15 @@
 import type { AgentServerEvent } from '../entities/agent'
 
+export interface ConfirmationDecisionPayload {
+  confirmation_id: string
+  approved: boolean
+}
+
 export interface RealtimeOutgoingMessage {
-  message: string
+  message?: string
   session_id?: string | null
   channel?: string
+  confirmation_decision?: ConfirmationDecisionPayload
 }
 
 export interface RealtimeClientHandlers {

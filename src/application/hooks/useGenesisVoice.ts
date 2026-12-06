@@ -18,6 +18,7 @@ const FALLBACK_DEFAULT_VOICE = 'es-CO-SalomeNeural'
 
 export interface UseGenesisVoiceOptions {
   onTranscriptReady: (text: string) => void
+  silenceStopMs?: number
 }
 
 export interface UseGenesisVoiceResult {
@@ -30,7 +31,9 @@ export interface UseGenesisVoiceResult {
   voices: VoiceOption[]
   selectedVoice: string
   voiceError: string | null
+  startListening: () => void
   toggleListening: () => void
+  stopListening: () => void
   cancelListening: () => void
   speak: (text: string) => Promise<void>
   stopSpeaking: () => void
@@ -124,6 +127,7 @@ export function splitTextForSpeech(rawText: string): string[] {
 
 export function useGenesisVoice({
   onTranscriptReady,
+  silenceStopMs,
 }: UseGenesisVoiceOptions): UseGenesisVoiceResult {
   const adapterRef = useRef<BrowserVoiceAdapter | null>(null)
   if (!adapterRef.current) {
@@ -137,6 +141,9 @@ export function useGenesisVoice({
 
   const onTranscriptRef = useRef(onTranscriptReady)
   onTranscriptRef.current = onTranscriptReady
+
+  const silenceStopMsRef = useRef(silenceStopMs)
+  silenceStopMsRef.current = silenceStopMs
 
   const playbackRunIdRef = useRef(0)
   const abortControllerRef = useRef<AbortController | null>(null)
@@ -208,28 +215,28 @@ export function useGenesisVoice({
     }
   }, [])
 
+  const stopListening = useCallback(() => {
+    const recorder = recorderRef.current
+    if (!recorder || !isListening) return
+    recorder.stop({ commit: true })
+    setIsListening(false)
+    setInterimTranscript('')
+  }, [isListening])
+
   const cancelListening = useCallback(() => {
     if (transcribeAbortRef.current) {
       transcribeAbortRef.current.abort()
       transcribeAbortRef.current = null
     }
-    recorderRef.current?.stop({ commit: false, reason: 'manual' })
+    recorderRef.current?.cancel()
     setIsListening(false)
     setIsTranscribing(false)
     setInterimTranscript('')
   }, [])
 
-  const toggleListening = useCallback(() => {
+  const startListening = useCallback(() => {
     const recorder = recorderRef.current
-    if (!recorder || isTranscribing) return
-
-    if (isListening) {
-      // Corte manual: detiene la grabación y transcribe lo capturado hasta ahora
-      recorder.stop({ commit: true })
-      setIsListening(false)
-      setInterimTranscript('')
-      return
-    }
+    if (!recorder || isListening || isTranscribing) return
 
     // Barge-in instantáneo: abortar TTS en curso antes de escuchar
     stopSpeaking()
@@ -242,6 +249,7 @@ export function useGenesisVoice({
     setIsListening(true)
 
     void recorder.start({
+      silenceStopMs: silenceStopMsRef.current,
       onSpeechDetected: () => {
         setInterimTranscript('Capturando voz...')
       },
@@ -289,6 +297,16 @@ export function useGenesisVoice({
       },
     })
   }, [isListening, isTranscribing, stopSpeaking])
+
+  const toggleListening = useCallback(() => {
+    if (isTranscribing) return
+    if (isListening) {
+      // Corte manual: detiene la grabación y transcribe lo capturado hasta ahora
+      stopListening()
+      return
+    }
+    startListening()
+  }, [isListening, isTranscribing, startListening, stopListening])
 
   const speak = useCallback(
     async (text: string) => {
@@ -420,7 +438,9 @@ export function useGenesisVoice({
     voices,
     selectedVoice,
     voiceError,
+    startListening,
     toggleListening,
+    stopListening,
     cancelListening,
     speak,
     stopSpeaking,

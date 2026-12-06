@@ -17,9 +17,20 @@ export type AgentEventName =
   | 'status'
   | 'skill_start'
   | 'skill_end'
+  | 'confirmation_required'
+  | 'confirmation_resolved'
   | 'reply'
   | 'error'
   | (string & {})
+
+export interface PendingConfirmation {
+  confirmationId: string
+  toolName: string
+  title: string
+  summary: string
+  arguments: Record<string, unknown>
+  timestamp: string
+}
 
 export interface AgentServerEvent {
   event: AgentEventName
