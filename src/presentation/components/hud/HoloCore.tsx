@@ -54,7 +54,7 @@ const MOTION_CONFIGS: Record<AgentStatus, StateMotionConfig> = {
     orbitSpeed: 1.25,
     pulseSpeed: 4.2,
     pulseAmp: 0.085,
-    bloomStrength: 1.6,
+    bloomStrength: 0.98,
   },
   error: {
     orbitSpeed: 0.85,

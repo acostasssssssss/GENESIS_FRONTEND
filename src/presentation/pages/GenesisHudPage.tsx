@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertTriangle,
+  AudioLines,
   Mic,
   MicOff,
+  Send,
   Sparkles,
   Square,
   Terminal,
@@ -29,6 +31,41 @@ import {
 const THEME_CHANGE_COOLDOWN_MS = 2800
 const IDLE_DRIFT_MIN_MS = 15000
 const IDLE_DRIFT_MAX_MS = 24000
+const AUTO_LISTEN_DELAY_MS = 300
+const CONVERSATION_SILENCE_STOP_MS = 1100
+const MANUAL_SILENCE_STOP_MS = 2200
+const AUTO_LISTEN_STORAGE_KEY = 'genesis_auto_listen_enabled'
+
+function readStoredAutoListen(): boolean {
+  try {
+    const raw = localStorage.getItem(AUTO_LISTEN_STORAGE_KEY)
+    if (raw === null) return true
+    return raw === 'true'
+  } catch {
+    return true
+  }
+}
+
+export function shouldAutoListen(
+  replyText: string,
+  hasPendingConfirmation: boolean,
+): boolean {
+  if (hasPendingConfirmation) return true
+
+  const trimmed = replyText.trim()
+  if (!trimmed) return false
+
+  if (/\?["'»)\]]*$/.test(trimmed)) {
+    return true
+  }
+
+  const sentences = trimmed
+    .split(/(?<=[.!])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const lastSentence = sentences[sentences.length - 1] ?? ''
+  return lastSentence.includes('¿') || lastSentence.includes('?')
+}
 
 function renderCleanSubtitle(text: string): ReactNode[] {
   const tokens = text.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*)/g)
@@ -55,12 +92,20 @@ export function GenesisHudPage() {
   const [isConsoleOpen, setIsConsoleOpen] = useState(false)
   const [isMemoryOpen, setIsMemoryOpen] = useState(false)
   const [showReplySubtitle, setShowReplySubtitle] = useState(false)
+  const [isAutoListenEnabled, setIsAutoListenEnabled] = useState<boolean>(() =>
+    readStoredAutoListen(),
+  )
   const [autonomousTheme, setAutonomousTheme] = useState<HoloTheme>(
     () => HOLO_STATE_THEMES.idle,
   )
   const lastSpokenIdRef = useRef<string | null>(null)
   const lastMemorySyncTelemetryIdRef = useRef<string | null>(null)
   const wasSpeakingRef = useRef(false)
+  const prevIsSpeakingForAutoListenRef = useRef(false)
+  const manuallyStoppedTtsRef = useRef(false)
+  const manuallyCanceledListeningRef = useRef(false)
+  const lastAutoListenKeyRef = useRef<string | null>(null)
+  const autoListenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastThemeChangeAtRef = useRef<number>(Date.now())
   const prevStatusRef = useRef<AgentStatus>('idle')
 
@@ -74,6 +119,7 @@ export function GenesisHudPage() {
     telemetry,
     systemHealth,
     lastError,
+    pendingConfirmation,
     sendMessage,
     resetSession,
     reconnect,
@@ -89,7 +135,9 @@ export function GenesisHudPage() {
     voices,
     selectedVoice,
     voiceError,
+    startListening,
     toggleListening,
+    stopListening,
     cancelListening,
     speak,
     stopSpeaking,
@@ -97,6 +145,9 @@ export function GenesisHudPage() {
     setSelectedVoice,
   } = useGenesisVoice({
     onTranscriptReady: sendMessage,
+    silenceStopMs: isAutoListenEnabled
+      ? CONVERSATION_SILENCE_STOP_MS
+      : MANUAL_SILENCE_STOP_MS,
   })
 
   const {
@@ -264,6 +315,106 @@ export function GenesisHudPage() {
     effectiveAgentStatus === 'thinking' ||
     effectiveAgentStatus === 'running_skill'
 
+  const clearAutoListenTimer = () => {
+    if (autoListenTimerRef.current !== null) {
+      clearTimeout(autoListenTimerRef.current)
+      autoListenTimerRef.current = null
+    }
+  }
+
+  const handleManualStopSpeaking = () => {
+    manuallyStoppedTtsRef.current = true
+    clearAutoListenTimer()
+    stopSpeaking()
+  }
+
+  const handleManualCancelListening = () => {
+    manuallyCanceledListeningRef.current = true
+    clearAutoListenTimer()
+    cancelListening()
+  }
+
+  const handleToggleAutoListen = () => {
+    setIsAutoListenEnabled((prev) => {
+      const next = !prev
+      if (!next) {
+        clearAutoListenTimer()
+      }
+      try {
+        localStorage.setItem(AUTO_LISTEN_STORAGE_KEY, String(next))
+      } catch {
+        // Ignore storage errors
+      }
+      return next
+    })
+  }
+
+  // Modo Conversación Continua: al terminar TTS (true -> false), reabre micrófono tras 450ms
+  useEffect(() => {
+    const wasSpeaking = prevIsSpeakingForAutoListenRef.current
+    prevIsSpeakingForAutoListenRef.current = isSpeaking
+
+    if (isSpeaking) {
+      manuallyStoppedTtsRef.current = false
+      manuallyCanceledListeningRef.current = false
+      clearAutoListenTimer()
+      return
+    }
+
+    if (!wasSpeaking) {
+      if (isListening || isTranscribing || isProcessing || !isAutoListenEnabled) {
+        clearAutoListenTimer()
+      }
+      return
+    }
+
+    if (manuallyStoppedTtsRef.current || manuallyCanceledListeningRef.current) {
+      manuallyStoppedTtsRef.current = false
+      manuallyCanceledListeningRef.current = false
+      return
+    }
+
+    if (
+      !isAutoListenEnabled ||
+      !isVoiceSupported ||
+      connectionState !== 'connected' ||
+      isListening ||
+      isTranscribing ||
+      isProcessing
+    ) {
+      return
+    }
+
+    const triggerKey = `${latestLiveReply?.id ?? 'none'}:${pendingConfirmation?.confirmationId ?? 'none'}`
+    if (lastAutoListenKeyRef.current === triggerKey) {
+      return
+    }
+    lastAutoListenKeyRef.current = triggerKey
+
+    clearAutoListenTimer()
+    autoListenTimerRef.current = setTimeout(() => {
+      autoListenTimerRef.current = null
+      startListening()
+    }, AUTO_LISTEN_DELAY_MS)
+  }, [
+    isSpeaking,
+    isAutoListenEnabled,
+    isVoiceSupported,
+    connectionState,
+    isListening,
+    isTranscribing,
+    isProcessing,
+    latestLiveReply,
+    pendingConfirmation,
+    startListening,
+  ])
+
+  useEffect(() => {
+    return () => {
+      clearAutoListenTimer()
+    }
+  }, [])
+
   const bannerError = lastError ?? voiceError
   const isMicDisabled =
     !isVoiceSupported || isTranscribing || connectionState !== 'connected'
@@ -288,7 +439,8 @@ export function GenesisHudPage() {
         onToggleMemory={handleToggleMemory}
         onReconnect={reconnect}
         onResetSession={() => {
-          stopSpeaking()
+          handleManualStopSpeaking()
+          lastAutoListenKeyRef.current = null
           setShowReplySubtitle(false)
           resetSession()
         }}
@@ -354,7 +506,7 @@ export function GenesisHudPage() {
               className="pointer-events-auto max-w-xl px-4 py-1.5 rounded-full holo-glass-3d font-mono-tech text-xs sm:text-sm tracking-wide"
               style={{ color: activeTheme.secondary }}
             >
-              {interimTranscript || 'Escuchando... habla ahora (pausa para enviar)'}
+              {interimTranscript || 'Escuchando...'}
             </motion.div>
           ) : isProcessing ? (
             <motion.div
@@ -409,7 +561,10 @@ export function GenesisHudPage() {
           <motion.button
             type="button"
             disabled={isMicDisabled}
-            onClick={toggleListening}
+            onClick={() => {
+              clearAutoListenTimer()
+              toggleListening()
+            }}
             title={
               !isVoiceSupported
                 ? 'Tu navegador no soporta captura de audio'
@@ -441,25 +596,58 @@ export function GenesisHudPage() {
           </motion.button>
 
           {isListening && (
-            <button
-              type="button"
-              onClick={cancelListening}
-              title="Cancelar dictado"
-              className="w-9 h-9 rounded-full border border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={stopListening}
+                title="Enviar audio ahora"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-emerald-400/55 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Enviar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleManualCancelListening}
+                title="Cancelar dictado"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancelar</span>
+              </button>
+            </>
           )}
 
           {isSpeaking && (
             <button
               type="button"
-              onClick={stopSpeaking}
+              onClick={handleManualStopSpeaking}
               title="Detener audio de GÉNESIS"
               className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
               <span>Detener voz</span>
+            </button>
+          )}
+
+          {isVoiceSupported && (
+            <button
+              type="button"
+              onClick={handleToggleAutoListen}
+              title={
+                isAutoListenEnabled
+                  ? 'Modo conversación continua activo: el micrófono se reabre tras cada respuesta de GÉNESIS'
+                  : 'Modo manual: pulsa el micrófono cuando quieras hablar'
+              }
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-full border font-mono-tech text-[11px] tracking-wider transition-colors cursor-pointer ${
+                isAutoListenEnabled
+                  ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                  : 'border-slate-600/60 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <AudioLines className="w-3.5 h-3.5" />
+              <span>Conversación: {isAutoListenEnabled ? 'ON' : 'OFF'}</span>
             </button>
           )}
 

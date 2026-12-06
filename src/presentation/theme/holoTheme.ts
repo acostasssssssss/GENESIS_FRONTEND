@@ -102,20 +102,42 @@ export function pickAutonomousHoloTheme(
   )
 }
 
+function scaleRgb(
+  rgb: readonly [number, number, number],
+  factor: number,
+): [number, number, number] {
+  return [
+    Math.max(0, Math.min(255, Math.round(rgb[0] * factor))),
+    Math.max(0, Math.min(255, Math.round(rgb[1] * factor))),
+    Math.max(0, Math.min(255, Math.round(rgb[2] * factor))),
+  ]
+}
+
+function rgbToHex(rgb: readonly [number, number, number]): string {
+  return `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`
+}
+
 export function toMonochromeHoloTheme(theme: HoloTheme): HoloTheme {
-  const [r, g, b] = theme.primaryRgb
-  const solidRgb: [number, number, number] = [r, g, b]
+  // Moderar colores muy luminosos (ej. amarillo #facc15) para no quemar el bloom
+  const isHighLuminance = theme.primary.toLowerCase() === '#facc15'
+  const primaryScale = isHighLuminance ? 0.85 : 1.0
+
+  const primaryRgb = scaleRgb(theme.primaryRgb, primaryScale)
+  const secondaryRgb = scaleRgb(theme.primaryRgb, 0.45)
+  const accentRgb = scaleRgb(theme.primaryRgb, 0.72)
+
+  const [pr, pg, pb] = primaryRgb
 
   return {
-    primary: theme.primary,
-    secondary: theme.primary,
-    accent: theme.primary,
-    primaryRgb: [...solidRgb] as [number, number, number],
-    secondaryRgb: [...solidRgb] as [number, number, number],
-    accentRgb: [...solidRgb] as [number, number, number],
-    glow: `rgba(${r}, ${g}, ${b}, 0.58)`,
-    border: `rgba(${r}, ${g}, ${b}, 0.48)`,
-    softBg: `rgba(${r}, ${g}, ${b}, 0.15)`,
+    primary: rgbToHex(primaryRgb),
+    secondary: rgbToHex(secondaryRgb),
+    accent: rgbToHex(accentRgb),
+    primaryRgb,
+    secondaryRgb,
+    accentRgb,
+    glow: `rgba(${pr}, ${pg}, ${pb}, 0.52)`,
+    border: `rgba(${pr}, ${pg}, ${pb}, 0.45)`,
+    softBg: `rgba(${pr}, ${pg}, ${pb}, 0.14)`,
   }
 }
 

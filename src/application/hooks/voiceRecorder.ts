@@ -1,9 +1,9 @@
 import { env } from '../../infrastructure/config/env'
 
 export const VAD_RMS_THRESHOLD = 0.018
-export const VAD_SILENCE_STOP_MS = 1300
-export const VAD_NO_SPEECH_TIMEOUT_MS = 6000
-export const MAX_RECORDING_MS = 30000
+export const VAD_SILENCE_STOP_MS = 2200
+export const VAD_NO_SPEECH_TIMEOUT_MS = 10000
+export const MAX_RECORDING_MS = 60000
 
 const PREFERRED_MIME_TYPES = [
   'audio/webm;codecs=opus',
@@ -17,6 +17,7 @@ interface WindowWithWebkitAudioContext extends Window {
 }
 
 export interface VoiceRecorderCallbacks {
+  silenceStopMs?: number
   onSpeechDetected?: () => void
   onRecordingComplete: (blob: Blob, filename: string) => void
   onRecordingCanceled: (reason: 'manual' | 'no_speech') => void
@@ -222,7 +223,12 @@ export class VoiceRecorderController {
       callbacks.onRecordingCanceled(reason)
     }
 
-    this.setupVadMonitor(stream, sessionId, callbacks.onSpeechDetected)
+    this.setupVadMonitor(
+      stream,
+      sessionId,
+      callbacks.silenceStopMs ?? VAD_SILENCE_STOP_MS,
+      callbacks.onSpeechDetected,
+    )
 
     this.maxDurationTimer = setTimeout(() => {
       if (sessionId === this.activeSessionId && this.isRecordingActive) {
@@ -239,7 +245,11 @@ export class VoiceRecorderController {
     }
   }
 
-  stop(options: { commit: boolean; reason?: 'manual' | 'no_speech' }): void {
+  stop(
+    options: { commit: boolean; reason?: 'manual' | 'no_speech' } = {
+      commit: true,
+    },
+  ): void {
     this.stopMonitoring()
     this.commitOnStop = options.commit
     this.cancelReason = options.reason ?? 'manual'
@@ -257,14 +267,19 @@ export class VoiceRecorderController {
     this.cleanupResources()
   }
 
+  cancel(): void {
+    this.stop({ commit: false, reason: 'manual' })
+  }
+
   dispose(): void {
     this.activeSessionId += 1
-    this.stop({ commit: false, reason: 'manual' })
+    this.cancel()
   }
 
   private setupVadMonitor(
     stream: MediaStream,
     sessionId: number,
+    silenceStopMs: number,
     onSpeechDetected?: () => void,
   ): void {
     const AudioCtx =
@@ -317,7 +332,7 @@ export class VoiceRecorderController {
           lastSpeechAt = now
         } else if (
           hasDetectedSpeech &&
-          now - lastSpeechAt >= VAD_SILENCE_STOP_MS
+          now - lastSpeechAt >= silenceStopMs
         ) {
           this.stop({ commit: true })
           return

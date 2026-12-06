@@ -4,6 +4,7 @@ import type {
   AgentStatus,
   ChatMessage,
   ConnectionState,
+  PendingConfirmation,
   SystemHealth,
   TelemetryEntry,
 } from '../../domain/entities/agent'
@@ -32,7 +33,10 @@ export interface UseGenesisAgentResult {
   telemetry: TelemetryEntry[]
   systemHealth: SystemHealth | null
   lastError: string | null
+  pendingConfirmation: PendingConfirmation | null
+  isResolvingConfirmation: boolean
   sendMessage: (text: string) => void
+  sendConfirmationDecision: (confirmationId: string, approved: boolean) => void
   resetSession: () => void
   reconnect: () => void
 }
@@ -79,6 +83,9 @@ export function useGenesisAgent(
   const [telemetry, setTelemetry] = useState<TelemetryEntry[]>([])
   const [systemHealth, setSystemHealth] = useState<SystemHealth | null>(null)
   const [lastError, setLastError] = useState<string | null>(null)
+  const [pendingConfirmation, setPendingConfirmation] =
+    useState<PendingConfirmation | null>(null)
+  const [isResolvingConfirmation, setIsResolvingConfirmation] = useState(false)
 
   const sessionIdRef = useRef<string | null>(sessionId)
   sessionIdRef.current = sessionId
@@ -150,6 +157,61 @@ export function useGenesisAgent(
           )
           break
         }
+        case 'confirmation_required': {
+          const confirmationId =
+            typeof data.confirmation_id === 'string' ? data.confirmation_id : ''
+          if (!confirmationId) break
+
+          const toolName =
+            typeof data.tool_name === 'string' ? data.tool_name : 'unknown_tool'
+          const title =
+            typeof data.title === 'string' && data.title.trim()
+              ? data.title.trim()
+              : 'Confirmar acción'
+          const summary =
+            typeof data.summary === 'string' ? data.summary : ''
+          const rawArgs =
+            data.arguments &&
+            typeof data.arguments === 'object' &&
+            !Array.isArray(data.arguments)
+              ? (data.arguments as Record<string, unknown>)
+              : {}
+
+          setPendingConfirmation({
+            confirmationId,
+            toolName,
+            title,
+            summary,
+            arguments: rawArgs,
+            timestamp: serverEvent.timestamp,
+          })
+          setIsResolvingConfirmation(false)
+          pushTelemetry(
+            'confirmation_required',
+            serverEvent.status,
+            `Autorización requerida: ${title}`,
+            serverEvent.timestamp,
+          )
+          break
+        }
+        case 'confirmation_resolved': {
+          const approved = Boolean(data.approved)
+          const title =
+            typeof data.title === 'string' && data.title.trim()
+              ? data.title.trim()
+              : 'Acción'
+          setPendingConfirmation(null)
+          setIsResolvingConfirmation(false)
+          pushTelemetry(
+            'confirmation_resolved',
+            serverEvent.status,
+            approved
+              ? `Autorización aprobada: ${title}`
+              : `Autorización cancelada: ${title}`,
+            serverEvent.timestamp,
+          )
+          break
+        }
         case 'reply': {
           const replyText = typeof data.reply === 'string' ? data.reply : ''
           const model = typeof data.model === 'string' ? data.model : null
@@ -186,6 +248,7 @@ export function useGenesisAgent(
               ? data.detail
               : 'Error reportado por el núcleo GÉNESIS.'
           setActiveSkill(null)
+          setIsResolvingConfirmation(false)
           setLastError(detail)
           pushTelemetry(
             'error',
@@ -306,6 +369,36 @@ export function useGenesisAgent(
     [pushTelemetry],
   )
 
+  const sendConfirmationDecision = useCallback(
+    (confirmationId: string, approved: boolean) => {
+      if (!confirmationId) return
+
+      setIsResolvingConfirmation(true)
+      const sent = clientRef.current?.send({
+        session_id: sessionIdRef.current,
+        channel: 'web',
+        confirmation_decision: {
+          confirmation_id: confirmationId,
+          approved,
+        },
+      })
+
+      if (!sent) {
+        setIsResolvingConfirmation(false)
+        setLastError('No hay conexión activa con GÉNESIS.')
+        pushTelemetry(
+          'error',
+          'error',
+          'Intento de confirmar acción sin conexión WebSocket.',
+        )
+        return
+      }
+
+      setLastError(null)
+    },
+    [pushTelemetry],
+  )
+
   const resetSession = useCallback(() => {
     sessionIdRef.current = null
     setSessionId(null)
@@ -313,6 +406,8 @@ export function useGenesisAgent(
     setMessages([])
     setLatestLiveReply(null)
     setActiveSkill(null)
+    setPendingConfirmation(null)
+    setIsResolvingConfirmation(false)
     setLastError(null)
     pushTelemetry('session_reset', 'idle', 'Sesión reiniciada por el usuario.')
   }, [pushTelemetry])
@@ -332,7 +427,10 @@ export function useGenesisAgent(
     telemetry,
     systemHealth,
     lastError,
+    pendingConfirmation,
+    isResolvingConfirmation,
     sendMessage,
+    sendConfirmationDecision,
     resetSession,
     reconnect,
   }
