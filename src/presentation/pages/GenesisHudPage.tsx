@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertTriangle,
   AudioLines,
+  Ear,
   Mic,
   MicOff,
   Send,
@@ -13,7 +14,12 @@ import {
 } from 'lucide-react'
 import { useGenesisAgent } from '../../application/hooks/useGenesisAgent'
 import { useGenesisMemory } from '../../application/hooks/useGenesisMemory'
+import { useGenesisStandby } from '../../application/hooks/useGenesisStandby'
 import { useGenesisVoice } from '../../application/hooks/useGenesisVoice'
+import {
+  bringAppWindowToFront,
+  playWakeChime,
+} from '../../infrastructure/desktop/wakeFeedback'
 import type { AgentStatus } from '../../domain/entities/agent'
 import { CommandConsole } from '../components/hud/CommandConsole'
 import { HoloCore } from '../components/hud/HoloCore'
@@ -35,6 +41,7 @@ const AUTO_LISTEN_DELAY_MS = 300
 const CONVERSATION_SILENCE_STOP_MS = 1100
 const MANUAL_SILENCE_STOP_MS = 2200
 const AUTO_LISTEN_STORAGE_KEY = 'genesis_auto_listen_enabled'
+const STANDBY_STORAGE_KEY = 'genesis_standby_enabled'
 
 function readStoredAutoListen(): boolean {
   try {
@@ -43,6 +50,14 @@ function readStoredAutoListen(): boolean {
     return raw === 'true'
   } catch {
     return true
+  }
+}
+
+function readStoredStandby(): boolean {
+  try {
+    return localStorage.getItem(STANDBY_STORAGE_KEY) === 'true'
+  } catch {
+    return false
   }
 }
 
@@ -94,6 +109,9 @@ export function GenesisHudPage() {
   const [showReplySubtitle, setShowReplySubtitle] = useState(false)
   const [isAutoListenEnabled, setIsAutoListenEnabled] = useState<boolean>(() =>
     readStoredAutoListen(),
+  )
+  const [isStandbyEnabled, setIsStandbyEnabled] = useState<boolean>(() =>
+    readStoredStandby(),
   )
   const [autonomousTheme, setAutonomousTheme] = useState<HoloTheme>(
     () => HOLO_STATE_THEMES.idle,
@@ -349,6 +367,56 @@ export function GenesisHudPage() {
     })
   }
 
+  const handleToggleStandby = () => {
+    setIsStandbyEnabled((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(STANDBY_STORAGE_KEY, String(next))
+      } catch {
+        // Ignore storage errors
+      }
+      return next
+    })
+  }
+
+  const isStandbyBusy =
+    isListening ||
+    isTranscribing ||
+    isProcessing ||
+    isSpeaking ||
+    connectionState !== 'connected'
+
+  const {
+    isStandbyActive,
+    wakeWordAvailable,
+    standbyError,
+  } = useGenesisStandby({
+    enabled: isStandbyEnabled,
+    isBusy: isStandbyBusy,
+    onWakeWordDetected: () => {
+      clearAutoListenTimer()
+      playWakeChime('wake')
+      void bringAppWindowToFront()
+      startListening()
+    },
+    onDoubleClapDetected: () => {
+      clearAutoListenTimer()
+      playWakeChime('welcome')
+      void bringAppWindowToFront()
+      const localDateTime = new Date().toLocaleString('es-CO', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      sendMessage(
+        `[PROTOCOLO_BIENVENIDA] El usuario acaba de activar el protocolo de bienvenida del día con un doble aplauso. Hora local actual: ${localDateTime}.`,
+      )
+    },
+  })
+
   // Modo Conversación Continua: al terminar TTS (true -> false), reabre micrófono tras 450ms
   useEffect(() => {
     const wasSpeaking = prevIsSpeakingForAutoListenRef.current
@@ -415,7 +483,7 @@ export function GenesisHudPage() {
     }
   }, [])
 
-  const bannerError = lastError ?? voiceError
+  const bannerError = lastError ?? voiceError ?? standbyError
   const isMicDisabled =
     !isVoiceSupported || isTranscribing || connectionState !== 'connected'
 
@@ -632,23 +700,45 @@ export function GenesisHudPage() {
           )}
 
           {isVoiceSupported && (
-            <button
-              type="button"
-              onClick={handleToggleAutoListen}
-              title={
-                isAutoListenEnabled
-                  ? 'Modo conversación continua activo: el micrófono se reabre tras cada respuesta de GÉNESIS'
-                  : 'Modo manual: pulsa el micrófono cuando quieras hablar'
-              }
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-full border font-mono-tech text-[11px] tracking-wider transition-colors cursor-pointer ${
-                isAutoListenEnabled
-                  ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
-                  : 'border-slate-600/60 bg-slate-900/60 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <AudioLines className="w-3.5 h-3.5" />
-              <span>Conversación: {isAutoListenEnabled ? 'ON' : 'OFF'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleToggleAutoListen}
+                title={
+                  isAutoListenEnabled
+                    ? 'Modo conversación continua activo: el micrófono se reabre tras cada respuesta de GÉNESIS'
+                    : 'Modo manual: pulsa el micrófono cuando quieras hablar'
+                }
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-full border font-mono-tech text-[11px] tracking-wider transition-colors cursor-pointer ${
+                  isAutoListenEnabled
+                    ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                    : 'border-slate-600/60 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <AudioLines className="w-3.5 h-3.5" />
+                <span>Conversación: {isAutoListenEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleStandby}
+                title={
+                  wakeWordAvailable === false
+                    ? "Escucha pasiva: doble aplauso activo (wake word 'Génesis' no disponible en backend)"
+                    : "Escucha pasiva: di 'Génesis' o haz doble aplauso"
+                }
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-full border font-mono-tech text-[11px] tracking-wider transition-colors cursor-pointer ${
+                  isStandbyEnabled
+                    ? isStandbyActive
+                      ? 'border-violet-400/55 bg-violet-500/20 text-violet-200 hover:bg-violet-500/30'
+                      : 'border-violet-400/35 bg-violet-500/10 text-violet-300/80 hover:bg-violet-500/20'
+                    : 'border-slate-600/60 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Ear className="w-3.5 h-3.5" />
+                <span>Standby: {isStandbyEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+            </>
           )}
 
           <button
