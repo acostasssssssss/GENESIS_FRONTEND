@@ -60,11 +60,21 @@ function readStoredVoiceId(): string {
 }
 
 /**
- * Limpia Markdown básico y divide en oraciones hablables sin cortar
+ * Elimina emojis Unicode y selectores de variación antes de sintetizar voz.
+ */
+export function stripEmojisForSpeech(text: string): string {
+  return text
+    .replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+}
+
+/**
+ * Limpia Markdown básico, emojis y divide en oraciones hablables sin cortar
  * abreviaturas, horas (a. m. / p. m.) ni números/versiones decimales.
  */
 export function splitTextForSpeech(rawText: string): string[] {
-  let cleaned = rawText
+  let cleaned = stripEmojisForSpeech(rawText)
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`([^`]*)`/g, '$1')
