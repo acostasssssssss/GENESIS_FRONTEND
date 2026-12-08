@@ -1,4 +1,4 @@
-import type { AgentServerEvent } from '../../domain/entities/agent'
+import type { RealtimeIncomingEvent } from '../../domain/entities/agent'
 import type {
   RealtimeClientHandlers,
   RealtimeClientPort,
@@ -77,7 +77,7 @@ export class GenesisSocketClient implements RealtimeClientPort {
     ws.onmessage = (messageEvent: MessageEvent) => {
       if (typeof messageEvent.data !== 'string') return
       try {
-        const parsed = JSON.parse(messageEvent.data) as AgentServerEvent
+        const parsed = JSON.parse(messageEvent.data) as RealtimeIncomingEvent
         this.handlers.onEvent?.(parsed)
       } catch {
         this.handlers.onError?.('Evento WebSocket con formato JSON inválido.')

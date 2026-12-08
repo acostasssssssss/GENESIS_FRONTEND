@@ -107,6 +107,7 @@ export function GenesisHudPage() {
   const [isConsoleOpen, setIsConsoleOpen] = useState(false)
   const [isMemoryOpen, setIsMemoryOpen] = useState(false)
   const [showReplySubtitle, setShowReplySubtitle] = useState(false)
+  const [cliJobBadge, setCliJobBadge] = useState<string | null>(null)
   const [isAutoListenEnabled, setIsAutoListenEnabled] = useState<boolean>(() =>
     readStoredAutoListen(),
   )
@@ -117,6 +118,7 @@ export function GenesisHudPage() {
     () => HOLO_STATE_THEMES.idle,
   )
   const lastSpokenIdRef = useRef<string | null>(null)
+  const lastCliJobIdRef = useRef<string | null>(null)
   const lastMemorySyncTelemetryIdRef = useRef<string | null>(null)
   const wasSpeakingRef = useRef(false)
   const prevIsSpeakingForAutoListenRef = useRef(false)
@@ -134,6 +136,7 @@ export function GenesisHudPage() {
     sessionId,
     messages,
     latestLiveReply,
+    latestCliJobNotification,
     telemetry,
     systemHealth,
     lastError,
@@ -188,6 +191,35 @@ export function GenesisHudPage() {
     lastSpokenIdRef.current = latestLiveReply.id
     void speak(latestLiveReply.content)
   }, [latestLiveReply, speak])
+
+  // Badge temporal de informe guardado (6.5s sin cancelarse por cambios de isSpeaking)
+  useEffect(() => {
+    if (!latestCliJobNotification) return
+    setCliJobBadge('Informe guardado: GENESIS_ULTIMO_INFORME.md')
+    const badgeTimer = setTimeout(() => {
+      setCliJobBadge(null)
+    }, 6500)
+    return () => clearTimeout(badgeTimer)
+  }, [latestCliJobNotification])
+
+  // Notificación proactiva por voz de jobs CLI (sin interrumpir turnos activos)
+  useEffect(() => {
+    if (!latestCliJobNotification) return
+    if (lastCliJobIdRef.current === latestCliJobNotification.id) return
+    lastCliJobIdRef.current = latestCliJobNotification.id
+
+    const isVoiceBusy = isListening || isSpeaking || isTranscribing
+    if (isVoiceEnabled && !isVoiceBusy) {
+      void speak(latestCliJobNotification.message)
+    }
+  }, [
+    latestCliJobNotification,
+    isVoiceEnabled,
+    isListening,
+    isSpeaking,
+    isTranscribing,
+    speak,
+  ])
 
   // Mostrar subtítulo 6s cuando la voz está silenciada y llega una respuesta viva
   useEffect(() => {
@@ -563,6 +595,21 @@ export function GenesisHudPage() {
 
       {/* Zona inferior flotante orientada a voz */}
       <div className="relative lg:absolute lg:bottom-3 lg:left-1/2 lg:-translate-x-1/2 z-20 flex flex-col items-center gap-2 w-full lg:w-auto px-2 pb-1 lg:pb-0 pointer-events-none">
+        {/* Badge discreto de informe CLI guardado */}
+        <AnimatePresence>
+          {cliJobBadge && !isListening && (
+            <motion.div
+              key="cli-job-badge"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              className="pointer-events-auto max-w-xl px-3.5 py-1 rounded-full border border-emerald-400/45 bg-emerald-500/15 text-emerald-200 font-mono-tech text-[11px] tracking-wider"
+            >
+              {cliJobBadge}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Subtítulo holográfico vivo sin asteriscos literales */}
         <AnimatePresence mode="wait">
           {isListening ? (

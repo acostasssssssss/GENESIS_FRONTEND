@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
-  AgentServerEvent,
   AgentStatus,
   ChatMessage,
+  CliJobCompletedEvent,
   ConnectionState,
   PendingConfirmation,
+  RealtimeIncomingEvent,
   SystemHealth,
   TelemetryEntry,
 } from '../../domain/entities/agent'
@@ -23,6 +24,16 @@ export interface UseGenesisAgentOptions {
   socketClient?: RealtimeClientPort
 }
 
+export interface CliJobNotification {
+  id: string
+  jobId: string
+  projectName: string
+  status: string
+  reportPath: string
+  message: string
+  timestamp: string
+}
+
 export interface UseGenesisAgentResult {
   connectionState: ConnectionState
   agentStatus: AgentStatus
@@ -30,6 +41,7 @@ export interface UseGenesisAgentResult {
   sessionId: string | null
   messages: ChatMessage[]
   latestLiveReply: ChatMessage | null
+  latestCliJobNotification: CliJobNotification | null
   telemetry: TelemetryEntry[]
   systemHealth: SystemHealth | null
   lastError: string | null
@@ -39,6 +51,55 @@ export interface UseGenesisAgentResult {
   sendConfirmationDecision: (confirmationId: string, approved: boolean) => void
   resetSession: () => void
   reconnect: () => void
+}
+
+function formatDurationHuman(seconds: number | null | undefined): string {
+  const total = Math.max(1, Math.round(Number(seconds ?? 0)))
+  if (total < 60) {
+    return total === 1 ? '1 segundo' : `${total} segundos`
+  }
+  const mins = Math.floor(total / 60)
+  const secs = total % 60
+  const minPart = mins === 1 ? '1 minuto' : `${mins} minutos`
+  if (secs === 0) return minPart
+  const secPart = secs === 1 ? '1 segundo' : `${secs} segundos`
+  return `${minPart} y ${secPart}`
+}
+
+function normalizeSpokenSummary(raw: string | null | undefined): string {
+  const cleaned = (raw ?? '')
+    .replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, ' ')
+    .replace(/[*_`#>-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned) return ''
+  return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`
+}
+
+export function formatCliJobMessage(payload: CliJobCompletedEvent): string {
+  const project = (payload.project_name || 'el proyecto').trim()
+  const duration = formatDurationHuman(payload.duration_seconds)
+  const summary = normalizeSpokenSummary(payload.mini_summary)
+  const summaryPart = summary ? ` ${summary}` : ''
+
+  if (payload.status === 'timeout') {
+    return `El agente en ${project} alcanzó el tiempo límite después de ${duration}.${summaryPart} Guardé lo que alcanzó a generar en GENESIS_ULTIMO_INFORME.md.`
+  }
+  if (payload.status === 'failed') {
+    return `El agente en ${project} terminó con un error después de ${duration}.${summaryPart} Dejé el detalle en GENESIS_ULTIMO_INFORME.md.`
+  }
+  return `Listo, el agente terminó en ${project} en ${duration}.${summaryPart} Te dejé el informe completo en GENESIS_ULTIMO_INFORME.md.`
+}
+
+function isCliJobCompletedEvent(
+  event: RealtimeIncomingEvent,
+): event is CliJobCompletedEvent {
+  return (
+    typeof event === 'object' &&
+    event !== null &&
+    'type' in event &&
+    event.type === 'cli_job_completed'
+  )
 }
 
 function createId(prefix: string): string {
@@ -80,6 +141,8 @@ export function useGenesisAgent(
   )
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [latestLiveReply, setLatestLiveReply] = useState<ChatMessage | null>(null)
+  const [latestCliJobNotification, setLatestCliJobNotification] =
+    useState<CliJobNotification | null>(null)
   const [telemetry, setTelemetry] = useState<TelemetryEntry[]>([])
   const [systemHealth, setSystemHealth] = useState<SystemHealth | null>(null)
   const [lastError, setLastError] = useState<string | null>(null)
@@ -109,7 +172,50 @@ export function useGenesisAgent(
   )
 
   const handleServerEvent = useCallback(
-    (serverEvent: AgentServerEvent) => {
+    (incomingEvent: RealtimeIncomingEvent) => {
+      if (isCliJobCompletedEvent(incomingEvent)) {
+        const nowIso = new Date().toISOString()
+        const spokenText = formatCliJobMessage(incomingEvent)
+        const project = incomingEvent.project_name || 'proyecto'
+        const jobId = incomingEvent.job_id || 'job'
+        const status = incomingEvent.status || 'completed'
+
+        const telemetryDetail =
+          status === 'completed'
+            ? `Informe listo (${project} · ${jobId})`
+            : `Agente ${status} (${project} · ${jobId})`
+
+        pushTelemetry(
+          'cli_job_completed',
+          status === 'completed' ? 'idle' : 'error',
+          telemetryDetail,
+          nowIso,
+        )
+
+        const notificationId = createId('job')
+        const assistantMessage: ChatMessage = {
+          id: notificationId,
+          role: 'assistant',
+          content: spokenText,
+          model: 'dev-cli-job',
+          toolsUsed: ['dev_cli_job'],
+          timestamp: nowIso,
+        }
+
+        setMessages((prev) => [...prev, assistantMessage])
+        setLatestCliJobNotification({
+          id: notificationId,
+          jobId,
+          projectName: project,
+          status,
+          reportPath: incomingEvent.report_path || 'GENESIS_ULTIMO_INFORME.md',
+          message: spokenText,
+          timestamp: nowIso,
+        })
+        return
+      }
+
+      const serverEvent = incomingEvent
       setAgentStatus(serverEvent.status)
 
       if (serverEvent.session_id && serverEvent.session_id !== sessionIdRef.current) {
@@ -405,6 +511,7 @@ export function useGenesisAgent(
     writeStoredSessionId(null)
     setMessages([])
     setLatestLiveReply(null)
+    setLatestCliJobNotification(null)
     setActiveSkill(null)
     setPendingConfirmation(null)
     setIsResolvingConfirmation(false)
@@ -424,6 +531,7 @@ export function useGenesisAgent(
     sessionId,
     messages,
     latestLiveReply,
+    latestCliJobNotification,
     telemetry,
     systemHealth,
     lastError,

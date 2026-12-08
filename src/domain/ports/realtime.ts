@@ -1,4 +1,4 @@
-import type { AgentServerEvent } from '../entities/agent'
+import type { RealtimeIncomingEvent } from '../entities/agent'
 
 export interface ConfirmationDecisionPayload {
   confirmation_id: string
@@ -16,7 +16,7 @@ export interface RealtimeClientHandlers {
   onOpen?: () => void
   onClose?: () => void
   onReconnecting?: (attempt: number) => void
-  onEvent?: (event: AgentServerEvent) => void
+  onEvent?: (event: RealtimeIncomingEvent) => void
   onError?: (message: string) => void
 }
 
