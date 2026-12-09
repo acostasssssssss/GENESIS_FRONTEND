@@ -4,7 +4,9 @@ import type {
   ChatMessage,
   CliJobCompletedEvent,
   ConnectionState,
+  LlmRateLimitInfo,
   PendingConfirmation,
+  RateLimitDirectEvent,
   RealtimeIncomingEvent,
   SystemHealth,
   TelemetryEntry,
@@ -44,6 +46,7 @@ export interface UseGenesisAgentResult {
   latestCliJobNotification: CliJobNotification | null
   telemetry: TelemetryEntry[]
   systemHealth: SystemHealth | null
+  latestRateLimit: LlmRateLimitInfo | null
   lastError: string | null
   pendingConfirmation: PendingConfirmation | null
   isResolvingConfirmation: boolean
@@ -102,6 +105,45 @@ function isCliJobCompletedEvent(
   )
 }
 
+function isRateLimitDirectEvent(
+  event: RealtimeIncomingEvent,
+): event is RateLimitDirectEvent {
+  return (
+    typeof event === 'object' &&
+    event !== null &&
+    'type' in event &&
+    event.type === 'rate_limit'
+  )
+}
+
+function parseRateLimitPayload(raw: unknown): LlmRateLimitInfo | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const obj = raw as Record<string, unknown>
+  if (typeof obj.model !== 'string' || !obj.model.trim()) return null
+  return {
+    provider: typeof obj.provider === 'string' ? obj.provider : 'groq',
+    model: obj.model,
+    limit_tokens:
+      typeof obj.limit_tokens === 'number' ? obj.limit_tokens : null,
+    remaining_tokens:
+      typeof obj.remaining_tokens === 'number' ? obj.remaining_tokens : null,
+    reset_tokens_seconds:
+      typeof obj.reset_tokens_seconds === 'number'
+        ? obj.reset_tokens_seconds
+        : null,
+    limit_requests:
+      typeof obj.limit_requests === 'number' ? obj.limit_requests : null,
+    remaining_requests:
+      typeof obj.remaining_requests === 'number'
+        ? obj.remaining_requests
+        : null,
+    captured_at:
+      typeof obj.captured_at === 'string' && obj.captured_at
+        ? obj.captured_at
+        : new Date().toISOString(),
+  }
+}
+
 function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID()}`
@@ -145,6 +187,8 @@ export function useGenesisAgent(
     useState<CliJobNotification | null>(null)
   const [telemetry, setTelemetry] = useState<TelemetryEntry[]>([])
   const [systemHealth, setSystemHealth] = useState<SystemHealth | null>(null)
+  const [latestRateLimit, setLatestRateLimit] =
+    useState<LlmRateLimitInfo | null>(null)
   const [lastError, setLastError] = useState<string | null>(null)
   const [pendingConfirmation, setPendingConfirmation] =
     useState<PendingConfirmation | null>(null)
@@ -215,6 +259,14 @@ export function useGenesisAgent(
         return
       }
 
+      if (isRateLimitDirectEvent(incomingEvent)) {
+        const parsedRl = parseRateLimitPayload(incomingEvent.rate_limit)
+        if (parsedRl) {
+          setLatestRateLimit(parsedRl)
+        }
+        return
+      }
+
       const serverEvent = incomingEvent
       setAgentStatus(serverEvent.status)
 
@@ -225,6 +277,10 @@ export function useGenesisAgent(
       }
 
       const data = serverEvent.data ?? {}
+      const maybeRateLimit = parseRateLimitPayload(data.rate_limit)
+      if (maybeRateLimit) {
+        setLatestRateLimit(maybeRateLimit)
+      }
 
       switch (serverEvent.event) {
         case 'connected': {
@@ -346,6 +402,9 @@ export function useGenesisAgent(
               : 'Respuesta generada',
             serverEvent.timestamp,
           )
+          break
+        }
+        case 'rate_limit': {
           break
         }
         case 'error': {
@@ -534,6 +593,7 @@ export function useGenesisAgent(
     latestCliJobNotification,
     telemetry,
     systemHealth,
+    latestRateLimit,
     lastError,
     pendingConfirmation,
     isResolvingConfirmation,

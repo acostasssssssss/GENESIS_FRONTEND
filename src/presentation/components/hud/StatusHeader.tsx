@@ -14,6 +14,7 @@ import type {
   SystemHealth,
 } from '../../../domain/entities/agent'
 import type { VoiceOption } from '../../../domain/entities/voice'
+import type { GroqRateLimitState } from '../../../application/hooks/useGroqRateLimit'
 
 export interface StatusHeaderProps {
   connectionState: ConnectionState
@@ -21,6 +22,8 @@ export interface StatusHeaderProps {
   activeSkill: string | null
   sessionId: string | null
   systemHealth: SystemHealth | null
+  rateLimit?: GroqRateLimitState
+  onOpenSystemStation?: () => void
   messageCount: number
   isConsoleOpen: boolean
   onToggleConsole: () => void
@@ -94,6 +97,8 @@ function getConnectionMeta(state: ConnectionState): {
 export function StatusHeader({
   connectionState,
   systemHealth,
+  rateLimit,
+  onOpenSystemStation,
   messageCount,
   isConsoleOpen,
   onToggleConsole,
@@ -161,6 +166,75 @@ export function StatusHeader({
         <span className="hidden sm:inline text-[10px] tracking-[0.2em] text-cyan-200/75 truncate">
           GÉNESIS {version}
         </span>
+
+        {/* Micro-indicador discreto de Cuota TPM de Groq */}
+        {rateLimit && (
+          <>
+            <span className="hidden md:inline text-slate-700">|</span>
+            {!rateLimit.hasData ? (
+              <button
+                type="button"
+                onClick={onOpenSystemStation}
+                title="Cuota TPM de Groq — en espera de actividad"
+                className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-slate-700/60 bg-slate-950/50 text-[10px] tracking-wider text-slate-500 hover:text-slate-300 transition-colors cursor-pointer shrink-0"
+              >
+                <span>TPM --</span>
+              </button>
+            ) : (
+              (() => {
+                const pct = rateLimit.percent ?? 100
+                const remStr =
+                  rateLimit.remainingTokens != null
+                    ? rateLimit.remainingTokens.toLocaleString('en-US')
+                    : '--'
+                const limStr =
+                  rateLimit.limitTokens != null
+                    ? rateLimit.limitTokens.toLocaleString('en-US')
+                    : '--'
+                const resetNote = rateLimit.isRecharged
+                  ? 'cupo listo'
+                  : `recarga en ${rateLimit.secondsLeft}s`
+                const tooltip = `${rateLimit.model || 'groq'} · ${remStr} / ${limStr} TPM · ${resetNote}`
+
+                const pillStyle =
+                  rateLimit.status === 'critical'
+                    ? 'border-rose-400/50 bg-rose-950/45 text-rose-200 animate-pulse'
+                    : rateLimit.status === 'warn'
+                      ? 'border-amber-400/45 bg-amber-950/35 text-amber-200'
+                      : 'border-cyan-400/35 bg-cyan-950/35 text-cyan-200'
+
+                const barColor =
+                  rateLimit.status === 'critical'
+                    ? 'bg-rose-400'
+                    : rateLimit.status === 'warn'
+                      ? 'bg-amber-400'
+                      : 'bg-cyan-300'
+
+                const labelText =
+                  rateLimit.status === 'ok'
+                    ? `TPM ${pct}%`
+                    : `TPM ${pct}% · ${rateLimit.secondsLeft}s`
+
+                return (
+                  <button
+                    type="button"
+                    onClick={onOpenSystemStation}
+                    title={tooltip}
+                    className={`hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] tracking-wider transition-colors hover:brightness-115 cursor-pointer shrink-0 ${pillStyle}`}
+                  >
+                    <span className="w-10 h-1 rounded-full bg-slate-900/90 overflow-hidden shrink-0">
+                      <span
+                        className={`block h-full rounded-full transition-all duration-500 ${barColor}`}
+                        style={{ width: `${Math.max(4, pct)}%` }}
+                      />
+                    </span>
+                    <span className="whitespace-nowrap">{labelText}</span>
+                  </button>
+                )
+              })()
+            )}
+          </>
+        )}
 
         {!conn.isOnline && (
           <button

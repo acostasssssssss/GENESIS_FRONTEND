@@ -19,9 +19,21 @@ export type AgentEventName =
   | 'skill_end'
   | 'confirmation_required'
   | 'confirmation_resolved'
+  | 'rate_limit'
   | 'reply'
   | 'error'
   | (string & {})
+
+export interface LlmRateLimitInfo {
+  provider: string
+  model: string
+  limit_tokens?: number | null
+  remaining_tokens?: number | null
+  reset_tokens_seconds?: number | null
+  limit_requests?: number | null
+  remaining_requests?: number | null
+  captured_at: string
+}
 
 export interface PendingConfirmation {
   confirmationId: string
@@ -52,7 +64,15 @@ export interface CliJobCompletedEvent {
   mini_summary: string
 }
 
-export type RealtimeIncomingEvent = AgentServerEvent | CliJobCompletedEvent
+export interface RateLimitDirectEvent {
+  type: 'rate_limit'
+  rate_limit: LlmRateLimitInfo
+}
+
+export type RealtimeIncomingEvent =
+  | AgentServerEvent
+  | CliJobCompletedEvent
+  | RateLimitDirectEvent
 
 export interface ChatMessage {
   id: string

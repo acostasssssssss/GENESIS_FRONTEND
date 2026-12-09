@@ -17,6 +17,7 @@ import { useGenesisAgent } from '../../application/hooks/useGenesisAgent'
 import { useGenesisMemory } from '../../application/hooks/useGenesisMemory'
 import { useGenesisStandby } from '../../application/hooks/useGenesisStandby'
 import { useGenesisVoice } from '../../application/hooks/useGenesisVoice'
+import { useGroqRateLimit } from '../../application/hooks/useGroqRateLimit'
 import { useOrbitalCarousel } from '../../application/hooks/useOrbitalCarousel'
 import {
   bringAppWindowToFront,
@@ -155,6 +156,7 @@ export function GenesisHudPage() {
     latestCliJobNotification,
     telemetry,
     systemHealth,
+    latestRateLimit,
     lastError,
     pendingConfirmation,
     sendMessage,
@@ -187,6 +189,8 @@ export function GenesisHudPage() {
       ? CONVERSATION_SILENCE_STOP_MS
       : MANUAL_SILENCE_STOP_MS,
   })
+
+  const groqRateLimit = useGroqRateLimit(latestRateLimit)
 
   const {
     facts: memoryFacts,
@@ -606,6 +610,8 @@ export function GenesisHudPage() {
           activeSkill={activeSkill}
           sessionId={sessionId}
           systemHealth={systemHealth}
+          rateLimit={groqRateLimit}
+          onOpenSystemStation={() => goToStation('system')}
           messageCount={messages.length}
           isConsoleOpen={isConsoleOpen}
           onToggleConsole={handleToggleConsole}
@@ -660,6 +666,7 @@ export function GenesisHudPage() {
               agentStatus={effectiveAgentStatus}
               connectionState={connectionState}
               systemHealth={systemHealth}
+              rateLimit={groqRateLimit}
             />
           ),
           genesis: (

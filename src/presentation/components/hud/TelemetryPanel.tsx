@@ -7,6 +7,7 @@ import type {
   SystemHealth,
   TelemetryEntry,
 } from '../../../domain/entities/agent'
+import type { GroqRateLimitState } from '../../../application/hooks/useGroqRateLimit'
 import { HOLO_STATE_THEMES } from '../../theme/holoTheme'
 
 export interface TelemetryPanelProps {
@@ -15,6 +16,7 @@ export interface TelemetryPanelProps {
   agentStatus: AgentStatus
   connectionState: ConnectionState
   systemHealth?: SystemHealth | null
+  rateLimit?: GroqRateLimitState
 }
 
 const STATUS_SUBTITLES: Record<AgentStatus, string> = {
@@ -58,6 +60,7 @@ export function TelemetryPanel({
   agentStatus,
   connectionState,
   systemHealth,
+  rateLimit,
 }: TelemetryPanelProps) {
   const ecgWrapRef = useRef<HTMLDivElement | null>(null)
   const ecgCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -519,6 +522,82 @@ export function TelemetryPanel({
               }}
             />
           </div>
+        </div>
+
+        {/* Sección CUOTA GROQ (TPM) */}
+        <div className="pt-1.5 border-t border-cyan-500/15">
+          <div className="flex items-center justify-between gap-2 text-slate-400 mb-1">
+            <span className="tracking-wider">CUOTA GROQ (TPM)</span>
+            <span className="text-[10px] text-cyan-200/85 truncate">
+              {rateLimit?.hasData ? rateLimit.shortModel : '—'}
+            </span>
+          </div>
+
+          {!rateLimit?.hasData ? (
+            <p className="text-[10px] text-slate-500">En espera de actividad</p>
+          ) : (
+            (() => {
+              const pct = rateLimit.percent ?? 100
+              const barStyle =
+                rateLimit.status === 'critical'
+                  ? {
+                      background: 'linear-gradient(90deg, #e11d48, #fb7185)',
+                      boxShadow: '0 0 10px rgba(244,63,94,0.65)',
+                    }
+                  : rateLimit.status === 'warn'
+                    ? {
+                        background: 'linear-gradient(90deg, #d97706, #fbbf24)',
+                        boxShadow: '0 0 10px rgba(251,191,36,0.55)',
+                      }
+                    : {
+                        background: `linear-gradient(90deg, ${theme.primary}, ${theme.secondary})`,
+                        boxShadow: `0 0 10px ${theme.glow}`,
+                      }
+
+              const remStr =
+                rateLimit.remainingTokens != null
+                  ? rateLimit.remainingTokens.toLocaleString('en-US')
+                  : '--'
+              const limStr =
+                rateLimit.limitTokens != null
+                  ? rateLimit.limitTokens.toLocaleString('en-US')
+                  : '--'
+
+              return (
+                <>
+                  <div className="h-1.5 rounded-full bg-slate-900/90 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.max(3, pct)}%`,
+                        ...barStyle,
+                      }}
+                    />
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2 text-[10px]">
+                    <span className="text-slate-300">
+                      {remStr} / {limStr}
+                    </span>
+                    <span
+                      className={
+                        rateLimit.isRecharged
+                          ? 'text-cyan-300'
+                          : rateLimit.status === 'critical'
+                            ? 'text-rose-300'
+                            : rateLimit.status === 'warn'
+                              ? 'text-amber-300'
+                              : 'text-slate-400'
+                      }
+                    >
+                      {rateLimit.isRecharged
+                        ? 'Cupo listo'
+                        : `Recarga en ${rateLimit.secondsLeft}s`}
+                    </span>
+                  </div>
+                </>
+              )
+            })()
+          )}
         </div>
 
         {activeSkill && (
