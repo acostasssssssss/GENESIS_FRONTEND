@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertTriangle,
   AudioLines,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
   Ear,
   Mic,
   MicOff,
@@ -17,14 +20,19 @@ import { useGenesisMemory } from '../../application/hooks/useGenesisMemory'
 import { useGenesisStandby } from '../../application/hooks/useGenesisStandby'
 import { useGenesisVoice } from '../../application/hooks/useGenesisVoice'
 import {
+  useOrbitalCarousel,
+  type OrbitalStationId,
+} from '../../application/hooks/useOrbitalCarousel'
+import {
   bringAppWindowToFront,
   playWakeChime,
 } from '../../infrastructure/desktop/wakeFeedback'
 import type { AgentStatus } from '../../domain/entities/agent'
 import { CommandConsole } from '../components/hud/CommandConsole'
 import { HoloCore } from '../components/hud/HoloCore'
-import { MemoryDrawer } from '../components/hud/MemoryDrawer'
+import { MemoryStationPanel } from '../components/hud/MemoryStationPanel'
 import { NeuralPanel } from '../components/hud/NeuralPanel'
+import { OrbitalStage } from '../components/hud/OrbitalStage'
 import { StatusHeader } from '../components/hud/StatusHeader'
 import { TelemetryPanel } from '../components/hud/TelemetryPanel'
 import {
@@ -105,7 +113,7 @@ function renderCleanSubtitle(text: string): ReactNode[] {
 
 export function GenesisHudPage() {
   const [isConsoleOpen, setIsConsoleOpen] = useState(false)
-  const [isMemoryOpen, setIsMemoryOpen] = useState(false)
+  const [quickCommand, setQuickCommand] = useState('')
   const [showReplySubtitle, setShowReplySubtitle] = useState(false)
   const [cliJobBadge, setCliJobBadge] = useState<string | null>(null)
   const [isAutoListenEnabled, setIsAutoListenEnabled] = useState<boolean>(() =>
@@ -117,6 +125,16 @@ export function GenesisHudPage() {
   const [autonomousTheme, setAutonomousTheme] = useState<HoloTheme>(
     () => HOLO_STATE_THEMES.idle,
   )
+
+  const {
+    angleDeg,
+    activeStation,
+    isDragging,
+    parallax,
+    goToStation,
+    stepBy,
+    bindStageHandlers,
+  } = useOrbitalCarousel('core')
   const lastSpokenIdRef = useRef<string | null>(null)
   const lastCliJobIdRef = useRef<string | null>(null)
   const lastMemorySyncTelemetryIdRef = useRef<string | null>(null)
@@ -151,6 +169,7 @@ export function GenesisHudPage() {
     isListening,
     isTranscribing,
     isSpeaking,
+    audioLevelRef,
     isVoiceEnabled,
     interimTranscript,
     voices,
@@ -189,7 +208,7 @@ export function GenesisHudPage() {
     if (!latestLiveReply) return
     if (lastSpokenIdRef.current === latestLiveReply.id) return
     lastSpokenIdRef.current = latestLiveReply.id
-    void speak(latestLiveReply.content)
+    void speak(latestLiveReply.content, latestLiveReply.id)
   }, [latestLiveReply, speak])
 
   // Badge temporal de informe guardado (6.5s sin cancelarse por cambios de isSpeaking)
@@ -210,7 +229,10 @@ export function GenesisHudPage() {
 
     const isVoiceBusy = isListening || isSpeaking || isTranscribing
     if (isVoiceEnabled && !isVoiceBusy) {
-      void speak(latestCliJobNotification.message)
+      void speak(
+        latestCliJobNotification.message,
+        `cli:${latestCliJobNotification.id}`,
+      )
     }
   }, [
     latestCliJobNotification,
@@ -267,23 +289,22 @@ export function GenesisHudPage() {
     }
   }, [telemetry, refreshFacts])
 
+  useEffect(() => {
+    if (activeStation === 'memory') {
+      void refreshFacts()
+    }
+  }, [activeStation, refreshFacts])
+
   const handleToggleConsole = () => {
-    setIsConsoleOpen((prev) => {
-      const next = !prev
-      if (next) setIsMemoryOpen(false)
-      return next
-    })
+    setIsConsoleOpen((prev) => !prev)
   }
 
   const handleToggleMemory = () => {
-    setIsMemoryOpen((prev) => {
-      const next = !prev
-      if (next) {
-        setIsConsoleOpen(false)
-        void refreshFacts()
-      }
-      return next
-    })
+    if (activeStation === 'memory') {
+      goToStation('core')
+    } else {
+      goToStation('memory')
+    }
   }
 
   const effectiveAgentStatus: AgentStatus = isListening
@@ -359,6 +380,15 @@ export function GenesisHudPage() {
   const lastAssistantMessage = [...messages]
     .reverse()
     .find((m) => m.role === 'assistant')
+
+  const recentTools = Array.from(
+    new Set(
+      [...messages]
+        .reverse()
+        .flatMap((m) => m.toolsUsed ?? [])
+        .filter(Boolean),
+    ),
+  ).slice(0, 4)
 
   const isProcessing =
     isTranscribing ||
@@ -519,82 +549,236 @@ export function GenesisHudPage() {
   const isMicDisabled =
     !isVoiceSupported || isTranscribing || connectionState !== 'connected'
 
+  const canSendQuickCommand =
+    connectionState === 'connected' && !isProcessing && quickCommand.trim().length > 0
+
+  const handleQuickCommandSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!canSendQuickCommand) return
+    clearAutoListenTimer()
+    sendMessage(quickCommand.trim())
+    setQuickCommand('')
+  }
+
+  const compassOrder: { id: OrbitalStationId; label: string }[] = [
+    { id: 'system', label: 'Sistema' },
+    { id: 'core', label: 'Núcleo' },
+    { id: 'genesis', label: 'Génesis' },
+    { id: 'memory', label: 'Memoria' },
+  ]
+
   return (
     <div
       style={themeVars}
-      className="holo-chamber relative min-h-screen lg:h-screen lg:overflow-hidden flex flex-col p-3 sm:p-4 gap-2"
+      className="holo-chamber relative h-[100dvh] overflow-hidden flex flex-col px-2.5 sm:px-4 py-2 gap-1.5"
     >
-      {/* Barra superior minimalista */}
-      <StatusHeader
-        connectionState={connectionState}
-        agentStatus={effectiveAgentStatus}
-        activeSkill={activeSkill}
-        sessionId={sessionId}
-        systemHealth={systemHealth}
-        messageCount={messages.length}
-        isConsoleOpen={isConsoleOpen}
-        onToggleConsole={handleToggleConsole}
-        memoryCount={memoryTotal}
-        isMemoryOpen={isMemoryOpen}
-        onToggleMemory={handleToggleMemory}
-        onReconnect={reconnect}
-        onResetSession={() => {
-          handleManualStopSpeaking()
-          lastAutoListenKeyRef.current = null
-          setShowReplySubtitle(false)
-          resetSession()
-        }}
-        isVoiceEnabled={isVoiceEnabled}
-        voices={voices}
-        selectedVoice={selectedVoice}
-        onToggleVoiceEnabled={toggleVoiceEnabled}
-        onSelectVoice={setSelectedVoice}
-      />
+      {/* Marco SVG liviano de arcos de cabina en las 4 esquinas */}
+      <svg
+        className="pointer-events-none fixed inset-0 w-full h-full z-10 opacity-45"
+        preserveAspectRatio="none"
+        viewBox="0 0 1000 600"
+        aria-hidden="true"
+      >
+        <path
+          d="M 14 78 Q 14 14 96 14"
+          fill="none"
+          stroke={activeTheme.secondary}
+          strokeWidth="1.5"
+        />
+        <path
+          d="M 904 14 Q 986 14 986 78"
+          fill="none"
+          stroke={activeTheme.secondary}
+          strokeWidth="1.5"
+        />
+        <path
+          d="M 14 522 Q 14 586 96 586"
+          fill="none"
+          stroke={activeTheme.primary}
+          strokeWidth="1.5"
+        />
+        <path
+          d="M 904 586 Q 986 586 986 522"
+          fill="none"
+          stroke={activeTheme.primary}
+          strokeWidth="1.5"
+        />
+      </svg>
+
+      {/* Arco superior fijo de cabina: estado del backend + brújula orbital 360° */}
+      <div className="cockpit-arc-top relative z-30 shrink-0 flex flex-col gap-1.5 pb-1.5">
+        <StatusHeader
+          connectionState={connectionState}
+          agentStatus={effectiveAgentStatus}
+          activeSkill={activeSkill}
+          sessionId={sessionId}
+          systemHealth={systemHealth}
+          messageCount={messages.length}
+          isConsoleOpen={isConsoleOpen}
+          onToggleConsole={handleToggleConsole}
+          memoryCount={memoryTotal}
+          isMemoryOpen={activeStation === 'memory'}
+          onToggleMemory={handleToggleMemory}
+          onReconnect={reconnect}
+          onResetSession={() => {
+            handleManualStopSpeaking()
+            lastAutoListenKeyRef.current = null
+            setShowReplySubtitle(false)
+            resetSession()
+          }}
+          isVoiceEnabled={isVoiceEnabled}
+          voices={voices}
+          selectedVoice={selectedVoice}
+          onToggleVoiceEnabled={toggleVoiceEnabled}
+          onSelectVoice={setSelectedVoice}
+        />
+
+        {/* Brújula orbital discreta */}
+        <div className="flex items-center justify-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => stepBy(-1)}
+            title="Girar a la izquierda (←)"
+            className="p-1 rounded-full border border-cyan-500/25 bg-slate-950/65 text-slate-300 hover:text-cyan-200 hover:border-cyan-400/55 transition-colors cursor-pointer"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+
+          <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-cyan-500/25 bg-slate-950/70 font-mono-tech text-[10px] sm:text-[11px] tracking-[0.16em]">
+            <Compass
+              className="w-3 h-3 mr-0.5 hidden sm:inline"
+              style={{ color: activeTheme.secondary }}
+            />
+            {compassOrder.map((st, idx) => {
+              const isActive = activeStation === st.id
+              return (
+                <div key={st.id} className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => goToStation(st.id)}
+                    className={`px-2 py-0.5 rounded-full uppercase transition-all cursor-pointer ${
+                      isActive
+                        ? 'font-semibold text-white bg-cyan-500/20 border border-cyan-400/55'
+                        : 'text-slate-400 hover:text-slate-100 border border-transparent'
+                    }`}
+                    style={
+                      isActive
+                        ? {
+                            borderColor: activeTheme.secondary,
+                            color: activeTheme.secondary,
+                          }
+                        : undefined
+                    }
+                  >
+                    {st.label}
+                  </button>
+                  {idx < compassOrder.length - 1 && (
+                    <span className="text-slate-700">·</span>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => stepBy(1)}
+            title="Girar a la derecha (→)"
+            className="p-1 rounded-full border border-cyan-500/25 bg-slate-950/65 text-slate-300 hover:text-cyan-200 hover:border-cyan-400/55 transition-colors cursor-pointer"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+
+          <span className="hidden lg:inline font-mono-tech text-[9px] tracking-[0.14em] text-slate-500 uppercase ml-1">
+            Arrastra · ←→ · Shift+Scroll
+          </span>
+        </div>
+      </div>
 
       {/* Banner discreto de alerta */}
       {bannerError && (
-        <div className="relative z-20 flex items-center gap-2.5 px-3.5 py-1.5 rounded-lg border border-rose-500/40 bg-rose-950/50 text-rose-200 font-mono-tech text-xs shrink-0">
+        <div className="relative z-30 flex items-center gap-2.5 px-3.5 py-1 rounded-lg border border-rose-500/40 bg-rose-950/50 text-rose-200 font-mono-tech text-xs shrink-0">
           <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
           <span className="truncate">{bannerError}</span>
         </div>
       )}
 
-      {/* Sala de control 3D: Holograma dominante + alas laterales compactas */}
-      <main className="holo-perspective flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[260px_1fr_260px] xl:grid-cols-[290px_1fr_290px] gap-4 items-center lg:pb-16">
-        {/* Ala izquierda: Telemetría */}
-        <div className="order-2 lg:order-1 self-center w-full lg:max-h-[460px] xl:max-h-[520px] min-h-0">
-          <TelemetryPanel
-            entries={telemetry}
-            activeSkill={activeSkill}
-            agentStatus={effectiveAgentStatus}
-            connectionState={connectionState}
-            systemHealth={systemHealth}
-          />
-        </div>
-
-        {/* Protagonista central: HoloCore a altura completa */}
-        <section className="order-1 lg:order-2 relative flex flex-col items-center justify-center w-full h-full min-h-[520px] lg:min-h-0">
+      {/* Escenario Orbital 3D Infinito de 360° (4 estaciones cada 90°) */}
+      <OrbitalStage
+        angleDeg={angleDeg}
+        activeStation={activeStation}
+        isDragging={isDragging}
+        parallax={parallax}
+        onSelectStation={goToStation}
+        bindStageHandlers={bindStageHandlers}
+        coreLayer={
           <HoloCore
             status={effectiveAgentStatus}
             connectionState={connectionState}
             activeSkill={activeSkill}
             theme={activeTheme}
+            orbitalAngleDeg={angleDeg}
+            activeStation={activeStation}
+            audioLevelRef={audioLevelRef}
           />
-        </section>
+        }
+        stations={{
+          system: (
+            <TelemetryPanel
+              entries={telemetry}
+              activeSkill={activeSkill}
+              agentStatus={effectiveAgentStatus}
+              connectionState={connectionState}
+              systemHealth={systemHealth}
+            />
+          ),
+          genesis: (
+            <div className="w-full h-full flex flex-col overflow-hidden">
+              <div className="flex-1 min-h-0">
+                <NeuralPanel
+                  agentStatus={effectiveAgentStatus}
+                  activeSkill={activeSkill}
+                  entries={telemetry}
+                  lastModel={lastAssistantMessage?.model}
+                  recentTools={recentTools}
+                  isVisible={activeStation !== 'system'}
+                />
+              </div>
+              <div className="px-4 pb-3 pt-1 border-t border-cyan-500/15 flex items-center justify-between gap-2 shrink-0">
+                <span className="font-mono-tech text-[10px] text-slate-400 truncate">
+                  {messages.length} mensajes en sesión
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsConsoleOpen(true)}
+                  className="px-2.5 py-1 rounded-full border border-cyan-400/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 font-mono-tech text-[10px] tracking-wider uppercase cursor-pointer"
+                >
+                  Abrir historial
+                </button>
+              </div>
+            </div>
+          ),
+          memory: (
+            <MemoryStationPanel
+              facts={memoryFacts}
+              total={memoryTotal}
+              selectedCategory={memoryCategory}
+              isLoading={isMemoryLoading}
+              isSaving={isMemorySaving}
+              deletingId={deletingMemoryId}
+              memoryError={memoryError}
+              theme={activeTheme}
+              onSelectCategory={setMemoryCategory}
+              onRefresh={() => void refreshFacts()}
+              onSaveFact={saveFact}
+              onRemoveFact={removeFact}
+            />
+          ),
+        }}
+      />
 
-        {/* Ala derecha: Actividad Neuronal */}
-        <div className="order-3 self-center w-full lg:max-h-[460px] xl:max-h-[520px] min-h-0">
-          <NeuralPanel
-            agentStatus={effectiveAgentStatus}
-            activeSkill={activeSkill}
-            entries={telemetry}
-            lastModel={lastAssistantMessage?.model}
-          />
-        </div>
-      </main>
-
-      {/* Zona inferior flotante orientada a voz */}
-      <div className="relative lg:absolute lg:bottom-3 lg:left-1/2 lg:-translate-x-1/2 z-20 flex flex-col items-center gap-2 w-full lg:w-auto px-2 pb-1 lg:pb-0 pointer-events-none">
+      {/* Arco inferior fijo de cabina: subtítulo vivo + barra de comandos + micrófono */}
+      <footer className="cockpit-arc-bottom relative z-30 shrink-0 flex flex-col items-center gap-1.5 pt-1.5 pb-0.5">
         {/* Badge discreto de informe CLI guardado */}
         <AnimatePresence>
           {cliJobBadge && !isListening && (
@@ -603,13 +787,12 @@ export function GenesisHudPage() {
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
-              className="pointer-events-auto max-w-xl px-3.5 py-1 rounded-full border border-emerald-400/45 bg-emerald-500/15 text-emerald-200 font-mono-tech text-[11px] tracking-wider"
+              className="max-w-xl px-3.5 py-0.5 rounded-full border border-emerald-400/45 bg-emerald-500/15 text-emerald-200 font-mono-tech text-[11px] tracking-wider"
             >
               {cliJobBadge}
             </motion.div>
           )}
         </AnimatePresence>
-
         {/* Subtítulo holográfico vivo sin asteriscos literales */}
         <AnimatePresence mode="wait">
           {isListening ? (
@@ -618,7 +801,7 @@ export function GenesisHudPage() {
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
-              className="pointer-events-auto max-w-xl px-4 py-1.5 rounded-full holo-glass-3d font-mono-tech text-xs sm:text-sm tracking-wide"
+              className="max-w-xl px-4 py-1 rounded-full holo-glass-3d font-mono-tech text-xs sm:text-sm tracking-wide"
               style={{ color: activeTheme.secondary }}
             >
               {interimTranscript || 'Escuchando...'}
@@ -629,7 +812,7 @@ export function GenesisHudPage() {
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
-              className="pointer-events-auto max-w-xl px-4 py-1.5 rounded-full holo-glass-3d font-mono-tech text-xs tracking-wider"
+              className="max-w-xl px-4 py-1 rounded-full holo-glass-3d font-mono-tech text-xs tracking-wider"
               style={{ color: activeTheme.secondary }}
             >
               {isTranscribing
@@ -647,14 +830,14 @@ export function GenesisHudPage() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 6 }}
                 transition={{ duration: 0.25 }}
-                className="pointer-events-auto max-w-xl w-full px-4 py-1.5 rounded-xl holo-glass-3d text-center"
+                className="max-w-2xl w-full px-4 py-1 rounded-xl holo-glass-3d text-center"
               >
-                <p className="text-xs sm:text-[13px] text-slate-200 leading-relaxed line-clamp-2">
+                <p className="text-xs sm:text-[13px] text-slate-200 leading-snug line-clamp-2">
                   {renderCleanSubtitle(latestLiveReply.content)}
                 </p>
                 {latestLiveReply.toolsUsed &&
                   latestLiveReply.toolsUsed.length > 0 && (
-                    <div className="mt-1 flex items-center justify-center gap-1.5 flex-wrap">
+                    <div className="mt-0.5 flex items-center justify-center gap-1.5 flex-wrap">
                       {latestLiveReply.toolsUsed.map((tool) => (
                         <span
                           key={tool}
@@ -671,8 +854,8 @@ export function GenesisHudPage() {
           )}
         </AnimatePresence>
 
-        {/* Dock inferior de control rápido sincronizado al tema neón */}
-        <div className="pointer-events-auto flex items-center gap-3">
+        {/* Barra de comandos siempre accesible + controles de voz */}
+        <div className="w-full max-w-4xl flex flex-wrap items-center justify-center gap-2">
           <motion.button
             type="button"
             disabled={isMicDisabled}
@@ -693,7 +876,7 @@ export function GenesisHudPage() {
               borderColor: activeTheme.secondary,
               backgroundColor: activeTheme.softBg,
               color: activeTheme.secondary,
-              boxShadow: `0 0 24px ${activeTheme.glow}`,
+              boxShadow: `0 0 22px ${activeTheme.glow}`,
             }}
             animate={isListening ? { scale: [1, 1.09, 1] } : undefined}
             transition={
@@ -701,7 +884,7 @@ export function GenesisHudPage() {
                 ? { duration: 1.15, repeat: Infinity, ease: 'easeInOut' }
                 : undefined
             }
-            className="w-12 h-12 rounded-full border flex items-center justify-center transition-colors duration-500 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-11 h-11 rounded-full border flex items-center justify-center transition-colors duration-500 cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {isListening ? (
               <MicOff className="w-5 h-5" />
@@ -710,13 +893,39 @@ export function GenesisHudPage() {
             )}
           </motion.button>
 
+          <form
+            onSubmit={handleQuickCommandSubmit}
+            className="flex-1 min-w-[200px] max-w-md flex items-center gap-1.5 px-3 py-1.5 rounded-full holo-glass-3d"
+          >
+            <input
+              type="text"
+              value={quickCommand}
+              onChange={(e) => setQuickCommand(e.target.value)}
+              placeholder={
+                connectionState === 'connected'
+                  ? 'Escribe un comando para GÉNESIS...'
+                  : 'Esperando conexión con el backend...'
+              }
+              disabled={connectionState !== 'connected' || isProcessing}
+              className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none disabled:opacity-50"
+            />
+            <button
+              type="submit"
+              disabled={!canSendQuickCommand}
+              title="Enviar comando"
+              className="p-1.5 rounded-full border border-cyan-400/40 bg-cyan-500/20 text-cyan-100 hover:bg-cyan-500/30 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </form>
+
           {isListening && (
             <>
               <button
                 type="button"
                 onClick={stopListening}
                 title="Enviar audio ahora"
-                className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-emerald-400/55 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-400/55 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Enviar</span>
@@ -726,7 +935,7 @@ export function GenesisHudPage() {
                 type="button"
                 onClick={handleManualCancelListening}
                 title="Cancelar dictado"
-                className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Cancelar</span>
@@ -739,7 +948,7 @@ export function GenesisHudPage() {
               type="button"
               onClick={handleManualStopSpeaking}
               title="Detener audio de GÉNESIS"
-              className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
               <span>Detener voz</span>
@@ -756,14 +965,15 @@ export function GenesisHudPage() {
                     ? 'Modo conversación continua activo: el micrófono se reabre tras cada respuesta de GÉNESIS'
                     : 'Modo manual: pulsa el micrófono cuando quieras hablar'
                 }
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-full border font-mono-tech text-[11px] tracking-wider transition-colors cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border font-mono-tech text-[11px] tracking-wider transition-colors cursor-pointer ${
                   isAutoListenEnabled
                     ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
                     : 'border-slate-600/60 bg-slate-900/60 text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <AudioLines className="w-3.5 h-3.5" />
-                <span>Conversación: {isAutoListenEnabled ? 'ON' : 'OFF'}</span>
+                <span className="hidden sm:inline">Conversación:</span>
+                <span>{isAutoListenEnabled ? 'ON' : 'OFF'}</span>
               </button>
 
               <button
@@ -774,7 +984,7 @@ export function GenesisHudPage() {
                     ? "Escucha pasiva: doble aplauso activo (wake word 'Génesis' no disponible en backend)"
                     : "Escucha pasiva: di 'Génesis' o haz doble aplauso"
                 }
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-full border font-mono-tech text-[11px] tracking-wider transition-colors cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border font-mono-tech text-[11px] tracking-wider transition-colors cursor-pointer ${
                   isStandbyEnabled
                     ? isStandbyActive
                       ? 'border-violet-400/55 bg-violet-500/20 text-violet-200 hover:bg-violet-500/30'
@@ -783,26 +993,24 @@ export function GenesisHudPage() {
                 }`}
               >
                 <Ear className="w-3.5 h-3.5" />
-                <span>Standby: {isStandbyEnabled ? 'ON' : 'OFF'}</span>
+                <span className="hidden sm:inline">Standby:</span>
+                <span>{isStandbyEnabled ? 'ON' : 'OFF'}</span>
               </button>
             </>
           )}
 
           <button
             type="button"
-            onClick={() => {
-              setIsMemoryOpen(false)
-              setIsConsoleOpen(true)
-            }}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-full holo-glass-3d text-slate-100 hover:brightness-110 font-mono-tech text-xs tracking-wider transition-all cursor-pointer"
+            onClick={() => setIsConsoleOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full holo-glass-3d text-slate-100 hover:brightness-110 font-mono-tech text-[11px] tracking-wider transition-all cursor-pointer"
           >
-            <Terminal className="w-4 h-4" style={{ color: activeTheme.secondary }} />
-            <span>Escribir comando / Historial</span>
+            <Terminal className="w-3.5 h-3.5" style={{ color: activeTheme.secondary }} />
+            <span>Historial</span>
           </button>
         </div>
-      </div>
+      </footer>
 
-      {/* Drawer flotante de Consola */}
+      {/* Drawer flotante de Consola / Historial completo */}
       <AnimatePresence>
         {isConsoleOpen && (
           <CommandConsole
@@ -811,26 +1019,6 @@ export function GenesisHudPage() {
             connectionState={connectionState}
             onSendMessage={sendMessage}
             onClose={() => setIsConsoleOpen(false)}
-          />
-        )}
-      </AnimatePresence>
-
-      {/* Drawer flotante de Memoria Personal */}
-      <AnimatePresence>
-        {isMemoryOpen && (
-          <MemoryDrawer
-            facts={memoryFacts}
-            total={memoryTotal}
-            selectedCategory={memoryCategory}
-            isLoading={isMemoryLoading}
-            isSaving={isMemorySaving}
-            deletingId={deletingMemoryId}
-            memoryError={memoryError}
-            onSelectCategory={setMemoryCategory}
-            onRefresh={() => void refreshFacts()}
-            onSaveFact={saveFact}
-            onRemoveFact={removeFact}
-            onClose={() => setIsMemoryOpen(false)}
           />
         )}
       </AnimatePresence>

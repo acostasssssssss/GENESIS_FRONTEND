@@ -11,6 +11,8 @@ export interface NeuralPanelProps {
   activeSkill: string | null
   entries: TelemetryEntry[]
   lastModel?: string | null
+  recentTools?: string[]
+  isVisible?: boolean
 }
 
 const PROCESS_PHRASES: Record<AgentStatus, string> = {
@@ -50,11 +52,15 @@ export function NeuralPanel({
   activeSkill,
   entries,
   lastModel,
+  recentTools = [],
+  isVisible = true,
 }: NeuralPanelProps) {
   const canvasWrapRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const statusRef = useRef<AgentStatus>(agentStatus)
   statusRef.current = agentStatus
+  const isVisibleRef = useRef<boolean>(isVisible)
+  isVisibleRef.current = isVisible
 
   const theme = HOLO_STATE_THEMES[agentStatus]
   const isActive =
@@ -112,8 +118,13 @@ export function NeuralPanel({
     let elapsed = 0
     let lastTime = performance.now()
     let animationFrameId = 0
+    let isDisposed = false
 
     const draw = (now: number) => {
+      if (isDisposed || document.hidden || !isVisibleRef.current) {
+        animationFrameId = 0
+        return
+      }
       const dt = Math.min(0.05, (now - lastTime) / 1000)
       lastTime = now
       elapsed += dt
@@ -229,13 +240,28 @@ export function NeuralPanel({
       animationFrameId = requestAnimationFrame(draw)
     }
 
-    animationFrameId = requestAnimationFrame(draw)
+    const startOrPause = () => {
+      if (document.hidden || !isVisibleRef.current) {
+        if (animationFrameId) {
+          cancelAnimationFrame(animationFrameId)
+          animationFrameId = 0
+        }
+      } else if (!isDisposed && !animationFrameId) {
+        lastTime = performance.now()
+        animationFrameId = requestAnimationFrame(draw)
+      }
+    }
+
+    document.addEventListener('visibilitychange', startOrPause)
+    startOrPause()
 
     return () => {
+      isDisposed = true
+      document.removeEventListener('visibilitychange', startOrPause)
       cancelAnimationFrame(animationFrameId)
       resizeObserver.disconnect()
     }
-  }, [])
+  }, [isVisible])
 
   const latestEntries = entries.slice(0, 3)
 
@@ -312,8 +338,20 @@ export function NeuralPanel({
         />
       </div>
 
-      {/* Micro-feed de últimos 3 procesos internos */}
+      {/* Micro-feed de últimos 3 procesos internos + tools recientes */}
       <div className="space-y-1.5 font-mono-tech">
+        {recentTools.length > 0 && (
+          <div className="flex items-center gap-1 flex-wrap pb-1">
+            {recentTools.slice(0, 4).map((tool) => (
+              <span
+                key={tool}
+                className="px-1.5 py-0.5 rounded border border-amber-400/35 bg-amber-500/10 text-amber-300 text-[9px] tracking-wide truncate max-w-[140px]"
+              >
+                {tool}
+              </span>
+            ))}
+          </div>
+        )}
         <p className="text-[10px] tracking-[0.2em] text-slate-500 uppercase">
           PROCESOS RECIENTES
         </p>

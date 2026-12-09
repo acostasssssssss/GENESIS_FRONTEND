@@ -118,6 +118,78 @@ body,
   perspective: 1400px;
 }
 
+/* Escenario 3D orbital infinito acelerado por GPU */
+.orbital-stage {
+  perspective: 1450px;
+  perspective-origin: 50% 48%;
+  touch-action: pan-y;
+}
+
+.orbital-card-shell {
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.orbital-card-focused {
+  border-color: color-mix(in srgb, var(--holo-secondary) 72%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--holo-secondary) 65%, transparent),
+    inset 0 0 28px color-mix(in srgb, var(--holo-primary) 14%, transparent),
+    0 14px 40px rgba(0, 6, 22, 0.78),
+    0 0 34px color-mix(in srgb, var(--holo-glow) 46%, transparent);
+}
+
+/* Tarjetas laterales livianas: sin backdrop-filter pesado para ahorrar GPU en portátiles */
+.holo-orbital-side-card {
+  position: relative;
+  background: linear-gradient(
+    180deg,
+    rgba(6, 18, 40, 0.84) 0%,
+    rgba(2, 8, 22, 0.92) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--holo-border) 78%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--holo-secondary) 28%, transparent),
+    0 12px 32px rgba(0, 6, 20, 0.72);
+  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.holo-orbital-side-card:hover {
+  border-color: var(--holo-secondary);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--holo-secondary) 55%, transparent),
+    0 0 26px color-mix(in srgb, var(--holo-glow) 45%, transparent);
+}
+
+/* Evitar doble rotación de los paneles heredados cuando viven dentro de OrbitalStage */
+.orbital-card-shell .holo-tilt-left,
+.orbital-card-shell .holo-tilt-right {
+  transform: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.orbital-card-shell .holo-tilt-left::before,
+.orbital-card-shell .holo-tilt-right::before {
+  display: none;
+}
+
+/* Arcos del marco HUD de cabina */
+.cockpit-arc-top {
+  border-bottom: 1px solid color-mix(in srgb, var(--holo-border) 75%, transparent);
+  box-shadow: 0 8px 24px -16px var(--holo-glow);
+}
+
+.cockpit-arc-bottom {
+  border-top: 1px solid color-mix(in srgb, var(--holo-border) 75%, transparent);
+  box-shadow: 0 -8px 24px -16px var(--holo-glow);
+}
+
 .holo-tilt-left,
 .holo-tilt-right {
   transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.5s ease, box-shadow 0.5s ease;

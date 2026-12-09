@@ -65,6 +65,11 @@ export class BrowserVoiceAdapter {
   private currentObjectUrl: string | null = null
   private currentPlaybackResolver: (() => void) | null = null
 
+  private audioCtx: AudioContext | null = null
+  private analyser: AnalyserNode | null = null
+  private sourceNode: MediaElementAudioSourceNode | null = null
+  private freqData: Uint8Array<ArrayBuffer> | null = null
+
   private silenceTimer: ReturnType<typeof setTimeout> | null = null
   private finalTranscript = ''
   private interimTranscript = ''
@@ -222,6 +227,78 @@ export class BrowserVoiceAdapter {
     }
   }
 
+  private disconnectAudioAnalyser(): void {
+    if (this.sourceNode) {
+      try {
+        this.sourceNode.disconnect()
+      } catch {
+        // Ignore already disconnected node
+      }
+      this.sourceNode = null
+    }
+  }
+
+  private attachAudioAnalyser(audio: HTMLAudioElement): void {
+    if (typeof window === 'undefined') return
+    const AudioCtxCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext
+    if (!AudioCtxCtor) return
+
+    try {
+      this.disconnectAudioAnalyser()
+      if (!this.audioCtx || this.audioCtx.state === 'closed') {
+        this.audioCtx = new AudioCtxCtor()
+      }
+      if (!this.analyser) {
+        const analyser = this.audioCtx.createAnalyser()
+        analyser.fftSize = 64
+        analyser.smoothingTimeConstant = 0.8
+        analyser.connect(this.audioCtx.destination)
+        this.analyser = analyser
+        this.freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount))
+      }
+      if (this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume().catch(() => {
+          // Fallback silencioso ante políticas de autoplay
+        })
+      }
+      const source = this.audioCtx.createMediaElementSource(audio)
+      source.connect(this.analyser)
+      this.sourceNode = source
+    } catch {
+      // Fallback silencioso: el audio sigue reproduciéndose aunque Web Audio falle
+      this.disconnectAudioAnalyser()
+    }
+  }
+
+  readAudioLevel(): number {
+    if (
+      !this.analyser ||
+      !this.freqData ||
+      !this.currentAudio ||
+      this.currentAudio.paused ||
+      (typeof document !== 'undefined' && document.hidden)
+    ) {
+      return 0
+    }
+    try {
+      this.analyser.getByteFrequencyData(this.freqData)
+      let sum = 0
+      const len = this.freqData.length
+      if (len === 0) return 0
+      for (let i = 0; i < len; i++) {
+        sum += this.freqData[i]
+      }
+      const avg = sum / (len * 255)
+      // Escalar suavemente para que la voz normal oscile de forma expresiva entre 0.0 y 1.0
+      return Math.max(0, Math.min(1, avg * 2.2))
+    } catch {
+      return 0
+    }
+  }
+
   async playAudioBlob(
     blob: Blob,
     callbacks: AudioPlaybackCallbacks = {},
@@ -232,6 +309,7 @@ export class BrowserVoiceAdapter {
     const audio = new Audio(objectUrl)
     this.currentAudio = audio
     this.currentObjectUrl = objectUrl
+    this.attachAudioAnalyser(audio)
 
     await new Promise<void>((resolve) => {
       let settled = false
@@ -239,6 +317,7 @@ export class BrowserVoiceAdapter {
       const finish = (notifyEnd: boolean) => {
         if (settled) return
         settled = true
+        this.disconnectAudioAnalyser()
         if (this.currentPlaybackResolver === resolveStop) {
           this.currentPlaybackResolver = null
         }
@@ -309,6 +388,7 @@ export class BrowserVoiceAdapter {
   }
 
   stopSpeaking(): void {
+    this.disconnectAudioAnalyser()
     if (this.currentAudio) {
       this.currentAudio.onended = null
       this.currentAudio.onerror = null
