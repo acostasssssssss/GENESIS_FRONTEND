@@ -11,14 +11,17 @@ export interface MemoryFact {
   category: string
   key: string
   content: string
+  is_pinned?: boolean
   createdAt?: string
   updatedAt?: string
+  updated_at?: string | null
 }
 
 export interface MemoryFactInput {
   category: string
   key: string
   content: string
+  is_pinned?: boolean
 }
 
 export interface MemoryList {

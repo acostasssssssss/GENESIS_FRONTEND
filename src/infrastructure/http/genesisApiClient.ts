@@ -20,8 +20,9 @@ interface BackendMemoryFactResponse {
   content: string
   importance: number
   is_active: boolean
+  is_pinned?: boolean
   created_at: string
-  updated_at: string
+  updated_at?: string | null
 }
 
 interface BackendMemoryListResponse {
@@ -35,8 +36,10 @@ function mapMemoryFact(item: BackendMemoryFactResponse): MemoryFact {
     category: item.category,
     key: item.key,
     content: item.content,
+    is_pinned: Boolean(item.is_pinned),
     createdAt: item.created_at,
-    updatedAt: item.updated_at,
+    updatedAt: item.updated_at ?? undefined,
+    updated_at: item.updated_at ?? null,
   }
 }
 
@@ -232,14 +235,39 @@ export async function saveMemoryFact(
   input: MemoryFactInput,
 ): Promise<MemoryFact> {
   try {
-    const response = await httpClient.post<BackendMemoryFactResponse>('/memory', {
+    const payload: Record<string, unknown> = {
       category: input.category,
       key: input.key,
       content: input.content,
-    })
+    }
+    if (typeof input.is_pinned === 'boolean') {
+      payload.is_pinned = input.is_pinned
+    }
+    const response = await httpClient.post<BackendMemoryFactResponse>(
+      '/memory',
+      payload,
+    )
     return mapMemoryFact(response.data)
   } catch (error) {
     throw normalizeAxiosError(error, 'No se pudo guardar el recuerdo en memoria.')
+  }
+}
+
+export async function setMemoryPinned(
+  key: string,
+  isPinned: boolean,
+): Promise<MemoryFact> {
+  try {
+    const response = await httpClient.patch<BackendMemoryFactResponse>(
+      `/memory/${encodeURIComponent(key)}/pin`,
+      { is_pinned: isPinned },
+    )
+    return mapMemoryFact(response.data)
+  } catch (error) {
+    throw normalizeAxiosError(
+      error,
+      'No se pudo actualizar el estado fijado del recuerdo.',
+    )
   }
 }
 
