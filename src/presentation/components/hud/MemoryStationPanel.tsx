@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Copy,
   FolderGit2,
+  Pencil,
   Pin,
   PinOff,
   Plus,
@@ -93,6 +94,7 @@ export function MemoryStationPanel({
   const [formKey, setFormKey] = useState<string>('')
   const [formContent, setFormContent] = useState<string>('')
   const [formPinned, setFormPinned] = useState<boolean>(false)
+  const [showRawEditor, setShowRawEditor] = useState<boolean>(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | string | null>(null)
   const [copiedPath, setCopiedPath] = useState<string | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
@@ -206,6 +208,7 @@ export function MemoryStationPanel({
     setFormKey(fact.key)
     setFormContent(fact.content)
     setFormPinned(isFactPinned(fact))
+    setShowRawEditor(false)
     setConfirmDeleteId(null)
     setSatelliteMode('edit')
   }
@@ -218,6 +221,7 @@ export function MemoryStationPanel({
     setFormKey('')
     setFormContent('')
     setFormPinned(false)
+    setShowRawEditor(false)
     setConfirmDeleteId(null)
     setSatelliteMode('create')
   }
@@ -225,6 +229,7 @@ export function MemoryStationPanel({
   const closeSatellite = () => {
     setSatelliteMode('closed')
     setSelectedFactId(null)
+    setShowRawEditor(false)
     setConfirmDeleteId(null)
   }
 
@@ -676,9 +681,9 @@ export function MemoryStationPanel({
                 onSubmit={handleSave}
                 className="flex-1 min-h-0 flex flex-col overflow-hidden pt-2.5"
               >
-                <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1 pb-2">
+                <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto pr-1 pb-2">
                   {/* Grilla proporcional 12 columnas: Categoría (4) + Clave (8) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 shrink-0">
                     <div className="sm:col-span-4 flex flex-col gap-1">
                       <label className="font-mono-tech text-[9px] tracking-wider text-slate-400 uppercase">
                         Categoría
@@ -712,10 +717,24 @@ export function MemoryStationPanel({
 
                   {/* Rutas detectadas a ancho completo en 2 filas */}
                   {satellitePaths.length > 0 && (
-                    <div className="space-y-1.5">
-                      <span className="font-mono-tech text-[9px] tracking-wider text-cyan-300/85 uppercase">
-                        Rutas detectadas ({satellitePaths.length})
-                      </span>
+                    <div className="space-y-1.5 shrink-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-tech text-[9px] tracking-wider text-cyan-300/85 uppercase">
+                          Rutas detectadas ({satellitePaths.length})
+                        </span>
+                        {satelliteMode === 'edit' && (
+                          <button
+                            type="button"
+                            onClick={() => setShowRawEditor((prev) => !prev)}
+                            className="px-2 py-0.5 rounded border border-cyan-500/30 bg-slate-900/75 text-cyan-200/90 hover:text-cyan-100 hover:border-cyan-400/55 font-mono-tech text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Pencil className="w-2.5 h-2.5" />
+                            <span>
+                              {showRawEditor ? 'Ocultar editor' : 'Editar texto'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                       {satellitePaths.map((item) => {
                         const isCopied = copiedPath === item.path
                         return (
@@ -758,19 +777,32 @@ export function MemoryStationPanel({
                     </div>
                   )}
 
-                  {/* Contenido completo */}
-                  <div className="flex flex-col gap-1">
-                    <label className="font-mono-tech text-[9px] tracking-wider text-slate-400 uppercase">
-                      Contenido completo
-                    </label>
-                    <textarea
-                      value={formContent}
-                      onChange={(e) => setFormContent(e.target.value)}
-                      rows={5}
-                      placeholder="Escribe el recuerdo, preferencias o rutas del proyecto..."
-                      className="w-full min-h-[120px] resize-y rounded-lg border border-cyan-500/30 bg-slate-950/85 p-2.5 text-xs text-slate-100 leading-relaxed placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
-                    />
-                  </div>
+                  {/* Contenido completo: oculto por defecto en registros con rutas (salvo + Nuevo o showRawEditor) */}
+                  {(satelliteMode === 'create' ||
+                    satellitePaths.length === 0 ||
+                    showRawEditor) && (
+                    <div
+                      className={
+                        satelliteMode === 'create' || satellitePaths.length === 0
+                          ? 'flex-1 min-h-0 flex flex-col gap-1'
+                          : 'flex flex-col gap-1 shrink-0'
+                      }
+                    >
+                      <label className="font-mono-tech text-[9px] tracking-wider text-slate-400 uppercase shrink-0">
+                        Contenido completo
+                      </label>
+                      <textarea
+                        value={formContent}
+                        onChange={(e) => setFormContent(e.target.value)}
+                        placeholder="Escribe el recuerdo, preferencias o rutas del proyecto..."
+                        className={
+                          satelliteMode === 'create' || satellitePaths.length === 0
+                            ? 'w-full flex-1 h-full min-h-[220px] resize-none rounded-lg border border-cyan-500/30 bg-slate-950/85 p-2.5 text-xs text-slate-100 leading-relaxed placeholder:text-slate-500 focus:outline-none focus:border-cyan-400'
+                            : 'w-full min-h-[130px] resize-y rounded-lg border border-cyan-500/30 bg-slate-950/85 p-2.5 text-xs text-slate-100 leading-relaxed placeholder:text-slate-500 focus:outline-none focus:border-cyan-400'
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Footer fijo siempre visible sin scroll */}
