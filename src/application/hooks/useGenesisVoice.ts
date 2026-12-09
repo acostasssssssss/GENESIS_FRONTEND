@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { VoiceOption } from '../../domain/entities/voice'
 import {
   getVoices,
@@ -38,6 +38,7 @@ export interface UseGenesisVoiceResult {
   isListening: boolean
   isTranscribing: boolean
   isSpeaking: boolean
+  audioLevelRef: RefObject<number>
   isVoiceEnabled: boolean
   interimTranscript: string
   voices: VoiceOption[]
@@ -172,6 +173,7 @@ export function useGenesisVoice({
   const transcribeAbortRef = useRef<AbortController | null>(null)
   const activeSpeakKeyRef = useRef<string | null>(null)
   const recentSpeakKeysRef = useRef<Map<string, number>>(new Map())
+  const audioLevelRef = useRef<number>(0)
 
   const [isSupported] = useState<boolean>(() => isNativeVoiceCaptureSupported())
   const [isListening, setIsListening] = useState(false)
@@ -196,6 +198,7 @@ export function useGenesisVoice({
   const stopSpeaking = useCallback(() => {
     playbackRunIdRef.current += 1
     activeSpeakKeyRef.current = null
+    audioLevelRef.current = 0
     if (abortControllerRef.current) {
       abortControllerRef.current.abort()
       abortControllerRef.current = null
@@ -203,6 +206,54 @@ export function useGenesisVoice({
     adapterRef.current?.stopSpeaking()
     setIsSpeaking(false)
   }, [])
+
+  // Muestreo ligero de amplitud Web Audio API solo mientras habla (0 re-renders por frame)
+  useEffect(() => {
+    if (!isSpeaking) {
+      audioLevelRef.current = 0
+      return
+    }
+
+    let rafId = 0
+    let active = true
+
+    const sampleLoop = () => {
+      if (!active) return
+      if (document.hidden) {
+        audioLevelRef.current = 0
+        rafId = 0
+        return
+      }
+      const raw = adapterRef.current?.readAudioLevel() ?? 0
+      // Suavizado ligero para evitar saltos bruscos
+      audioLevelRef.current = audioLevelRef.current * 0.45 + raw * 0.55
+      rafId = requestAnimationFrame(sampleLoop)
+    }
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        audioLevelRef.current = 0
+        if (rafId) {
+          cancelAnimationFrame(rafId)
+          rafId = 0
+        }
+      } else if (active && !rafId) {
+        rafId = requestAnimationFrame(sampleLoop)
+      }
+    }
+
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(sampleLoop)
+    }
+
+    return () => {
+      active = false
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      cancelAnimationFrame(rafId)
+      audioLevelRef.current = 0
+    }
+  }, [isSpeaking])
 
   useEffect(() => {
     let isMounted = true
@@ -483,6 +534,7 @@ export function useGenesisVoice({
     isListening,
     isTranscribing,
     isSpeaking,
+    audioLevelRef,
     isVoiceEnabled,
     interimTranscript,
     voices,

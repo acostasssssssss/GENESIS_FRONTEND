@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { motion } from 'framer-motion'
 import { Sparkles, WifiOff } from 'lucide-react'
 import * as THREE from 'three'
@@ -19,6 +19,7 @@ export interface HoloCoreProps {
   theme?: HoloTheme
   orbitalAngleDeg?: number
   activeStation?: OrbitalStationId
+  audioLevelRef?: RefObject<number>
 }
 
 interface StateMotionConfig {
@@ -103,6 +104,7 @@ export function HoloCore({
   theme: themeProp,
   orbitalAngleDeg = 0,
   activeStation = 'core',
+  audioLevelRef,
 }: HoloCoreProps) {
   const mountRef = useRef<HTMLDivElement | null>(null)
   const statusRef = useRef<AgentStatus>(status)
@@ -111,6 +113,8 @@ export function HoloCore({
   orbitalAngleRef.current = orbitalAngleDeg
   const activeStationRef = useRef<OrbitalStationId>(activeStation)
   activeStationRef.current = activeStation
+  const externalAudioLevelRef = useRef<RefObject<number> | undefined>(audioLevelRef)
+  externalAudioLevelRef.current = audioLevelRef
 
   const [webglFailed, setWebglFailed] = useState(false)
 
@@ -344,6 +348,7 @@ export function HoloCore({
     let currentPulseAmp = initialMotion.pulseAmp
     let currentBloom = initialMotion.bloomStrength
     let currentScale = 1
+    let currentAudioLevel = 0
     let currentOrbitRotY = -(orbitalAngleRef.current * Math.PI) / 180
     let currentOffsetX = 0
     let currentDepthScale = 1
@@ -397,33 +402,55 @@ export function HoloCore({
       currentPulseAmp += (motionCfg.pulseAmp - currentPulseAmp) * motionSmooth
       currentBloom += (motionCfg.bloomStrength - currentBloom) * motionSmooth
 
-      const targetScale = 1 + Math.sin(elapsed * currentPulseSpeed) * currentPulseAmp
-      currentScale += (targetScale - currentScale) * (1 - Math.exp(-10 * dt))
+      const rawAudioLevel =
+        st === 'speaking' ? (externalAudioLevelRef.current?.current ?? 0) : 0
+      currentAudioLevel += (rawAudioLevel - currentAudioLevel) * (1 - Math.exp(-14 * dt))
+
+      const audioBoost = st === 'speaking' ? currentAudioLevel : 0
+      const targetScale =
+        1 +
+        Math.sin(elapsed * currentPulseSpeed) * currentPulseAmp +
+        audioBoost * 0.22
+      currentScale += (targetScale - currentScale) * (1 - Math.exp(-12 * dt))
 
       innerMat.color.copy(secondaryColor)
+      innerMat.opacity = Math.min(0.88, 0.45 + audioBoost * 0.38)
       outerMat.color.copy(primaryColor)
+      outerMat.opacity = Math.min(0.62, 0.28 + audioBoost * 0.26)
       vertexPointsMat.color.copy(accentColor)
+      vertexPointsMat.size = 0.085 + audioBoost * 0.065
       particlesMat.color.copy(secondaryColor)
-      for (const m of orbitMats) m.color.copy(primaryColor)
+      for (const m of orbitMats) {
+        m.color.copy(primaryColor)
+        m.opacity = Math.min(0.95, 0.6 + audioBoost * 0.3)
+      }
       nodeMats.forEach((m, idx) =>
         m.color.copy(idx % 2 === 0 ? secondaryColor : accentColor),
       )
       bloomPass.strength =
-        currentBloom + Math.sin(elapsed * currentPulseSpeed) * 0.1
+        currentBloom +
+        Math.sin(elapsed * currentPulseSpeed) * 0.1 +
+        audioBoost * 0.42
 
-      innerMesh.rotation.y += dt * 0.55 * currentOrbitSpeed
+      // Rotación reactiva por estado: thinking/running_skill aceleran en contra-sentido
+      const isThinking = st === 'thinking' || st === 'running_skill'
+      const innerDir = isThinking ? -1.45 : 1
+      const outerDir = isThinking ? 1.55 : -1
+
+      innerMesh.rotation.y += dt * 0.55 * currentOrbitSpeed * innerDir
       innerMesh.rotation.x += dt * 0.3 * currentOrbitSpeed
       innerMesh.scale.setScalar(currentScale)
 
-      outerMesh.rotation.y -= dt * 0.35 * currentOrbitSpeed
-      outerMesh.rotation.z += dt * 0.18 * currentOrbitSpeed
-      outerMesh.scale.setScalar(1 + (currentScale - 1) * 0.6)
+      outerMesh.rotation.y += dt * 0.35 * currentOrbitSpeed * outerDir
+      outerMesh.rotation.z += dt * 0.18 * currentOrbitSpeed * (1 + audioBoost * 0.6)
+      outerMesh.scale.setScalar(1 + (currentScale - 1) * 0.72)
 
       vertexPoints.rotation.copy(outerMesh.rotation)
       vertexPoints.scale.copy(outerMesh.scale)
 
+      const ringAudioSpeed = 1 + audioBoost * 0.85
       for (const item of orbitGroups) {
-        item.group.rotation.z += dt * item.speed * currentOrbitSpeed
+        item.group.rotation.z += dt * item.speed * currentOrbitSpeed * ringAudioSpeed
       }
 
       const posAttr = particlesGeo.getAttribute('position') as THREE.BufferAttribute

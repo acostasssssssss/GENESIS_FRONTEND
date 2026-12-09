@@ -166,6 +166,7 @@ export function GenesisHudPage() {
     isListening,
     isTranscribing,
     isSpeaking,
+    audioLevelRef,
     isVoiceEnabled,
     interimTranscript,
     voices,
@@ -344,6 +345,15 @@ export function GenesisHudPage() {
   const lastAssistantMessage = [...messages]
     .reverse()
     .find((m) => m.role === 'assistant')
+
+  const recentTools = Array.from(
+    new Set(
+      [...messages]
+        .reverse()
+        .flatMap((m) => m.toolsUsed ?? [])
+        .filter(Boolean),
+    ),
+  ).slice(0, 4)
 
   const isProcessing =
     isTranscribing ||
@@ -643,6 +653,10 @@ export function GenesisHudPage() {
           >
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
+
+          <span className="hidden lg:inline font-mono-tech text-[9px] tracking-[0.14em] text-slate-500 uppercase ml-1">
+            Arrastra · ←→ · Shift+Scroll
+          </span>
         </div>
       </div>
 
@@ -670,6 +684,7 @@ export function GenesisHudPage() {
             theme={activeTheme}
             orbitalAngleDeg={angleDeg}
             activeStation={activeStation}
+            audioLevelRef={audioLevelRef}
           />
         }
         stations={{
@@ -690,6 +705,8 @@ export function GenesisHudPage() {
                   activeSkill={activeSkill}
                   entries={telemetry}
                   lastModel={lastAssistantMessage?.model}
+                  recentTools={recentTools}
+                  isVisible={activeStation !== 'system'}
                 />
               </div>
               <div className="px-4 pb-3 pt-1 border-t border-cyan-500/15 flex items-center justify-between gap-2 shrink-0">

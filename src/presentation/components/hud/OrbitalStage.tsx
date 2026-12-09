@@ -17,6 +17,7 @@ export interface OrbitalStageProps {
     onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => void
     onPointerCancel: (e: React.PointerEvent<HTMLDivElement>) => void
     onPointerLeave: () => void
+    onWheel: (e: React.WheelEvent<HTMLDivElement>) => void
   }
   coreLayer: ReactNode
   stations: {

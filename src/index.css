@@ -129,6 +129,16 @@ body,
   transform-style: preserve-3d;
   will-change: transform, opacity;
   backface-visibility: hidden;
+  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.orbital-card-focused {
+  border-color: color-mix(in srgb, var(--holo-secondary) 72%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--holo-secondary) 65%, transparent),
+    inset 0 0 28px color-mix(in srgb, var(--holo-primary) 14%, transparent),
+    0 14px 40px rgba(0, 6, 22, 0.78),
+    0 0 34px color-mix(in srgb, var(--holo-glow) 46%, transparent);
 }
 
 /* Tarjetas laterales livianas: sin backdrop-filter pesado para ahorrar GPU en portátiles */

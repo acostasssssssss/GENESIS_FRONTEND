@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
 } from 'react'
 
 export type OrbitalStationId = 'core' | 'genesis' | 'memory' | 'system'
@@ -69,6 +70,7 @@ export interface UseOrbitalCarouselResult {
     onPointerUp: (e: ReactPointerEvent<HTMLDivElement>) => void
     onPointerCancel: (e: ReactPointerEvent<HTMLDivElement>) => void
     onPointerLeave: () => void
+    onWheel: (e: ReactWheelEvent<HTMLDivElement>) => void
   }
 }
 
@@ -89,6 +91,7 @@ export function useOrbitalCarousel(
   const targetAngleRef = useRef<number>(initialAngle)
   const isAnimatingRef = useRef<boolean>(false)
   const rafIdRef = useRef<number>(0)
+  const wheelSnapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const dragRef = useRef<{
     active: boolean
@@ -194,6 +197,10 @@ export function useOrbitalCarousel(
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
       cancelAnimationFrame(rafIdRef.current)
+      if (wheelSnapTimerRef.current !== null) {
+        clearTimeout(wheelSnapTimerRef.current)
+        wheelSnapTimerRef.current = null
+      }
     }
   }, [startSpringAnimation])
 
@@ -301,6 +308,39 @@ export function useOrbitalCarousel(
     }
   }, [])
 
+  // Rueda horizontal (trackpad horizontal o Shift + scroll) sin bloquear el scroll vertical interno
+  const onWheel = useCallback(
+    (e: ReactWheelEvent<HTMLDivElement>) => {
+      const isHorizontalIntent =
+        e.shiftKey ||
+        (Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.25 && Math.abs(e.deltaX) > 4)
+      if (!isHorizontalIntent) return
+
+      const rawDelta = e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)
+        ? e.deltaY
+        : e.deltaX
+      if (Math.abs(rawDelta) < 1) return
+
+      cancelAnimationFrame(rafIdRef.current)
+      isAnimatingRef.current = false
+
+      const nextAngle = angleRef.current + rawDelta * 0.18
+      angleRef.current = nextAngle
+      targetAngleRef.current = nextAngle
+      setAngleDeg(nextAngle)
+
+      if (wheelSnapTimerRef.current !== null) {
+        clearTimeout(wheelSnapTimerRef.current)
+      }
+      wheelSnapTimerRef.current = setTimeout(() => {
+        wheelSnapTimerRef.current = null
+        targetAngleRef.current = Math.round(angleRef.current / 90) * 90
+        startSpringAnimation()
+      }, 160)
+    },
+    [startSpringAnimation],
+  )
+
   return {
     angleDeg,
     activeStation: getNearestStation(angleDeg),
@@ -314,6 +354,7 @@ export function useOrbitalCarousel(
       onPointerUp: finishDrag,
       onPointerCancel: finishDrag,
       onPointerLeave,
+      onWheel,
     },
   }
 }
