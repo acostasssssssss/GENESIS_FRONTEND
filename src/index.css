@@ -162,6 +162,21 @@ body,
   filter: blur(0.6px) !important;
 }
 
+/* Escenario 3D de doble plano para la estación de Memoria */
+.memory-3d-stage {
+  perspective: 1200px;
+  transform-style: preserve-3d;
+}
+
+.memory-item-card {
+  transform: translateZ(0px);
+  will-change: transform, border-color;
+}
+
+.memory-item-card:hover {
+  transform: translateZ(10px);
+}
+
 /* Tarjetas laterales livianas: sin backdrop-filter pesado para ahorrar GPU en portátiles */
 .holo-orbital-side-card {
   position: relative;
