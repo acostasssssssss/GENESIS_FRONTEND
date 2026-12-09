@@ -27,6 +27,7 @@ import type { MemoryFact, MemoryFactInput } from '../../../domain/entities/memor
 import type { HoloTheme } from '../../theme/holoTheme'
 import {
   extractMemoryPaths,
+  getPathBadgeClasses,
   groupProjectMemories,
   isFactPinned,
 } from './memoryHelpers'
@@ -95,15 +96,6 @@ export function MemoryStationPanel({
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | string | null>(null)
   const [copiedPath, setCopiedPath] = useState<string | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
-  const [viewportWidth, setViewportWidth] = useState<number>(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 1366,
-  )
-
-  useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
 
   // Cierre automático del satélite si el usuario gira el carrusel fuera de Memoria
   useEffect(() => {
@@ -270,15 +262,6 @@ export function MemoryStationPanel({
   }
 
   const isSatelliteOpen = satelliteMode !== 'closed' && isActive
-  const isWideViewport = viewportWidth >= 1280
-
-  // Coreografía 3D coordinada: en >=1280px usa desplazamientos amplios; en 1366/estrechos ajusta proporcionalmente
-  const motherShiftX = isSatelliteOpen ? (isWideViewport ? -155 : -118) : 0
-  const motherRotateY = isSatelliteOpen ? (isWideViewport ? 9 : 7) : 0
-  const motherScale = isSatelliteOpen ? 0.95 : 1
-
-  const satelliteShiftX = isWideViewport ? 225 : 182
-  const satelliteRotateY = isWideViewport ? -11 : -8
 
   const satellitePaths = useMemo(
     () => extractMemoryPaths(formContent),
@@ -305,7 +288,9 @@ export function MemoryStationPanel({
         className={`memory-item-card group rounded-lg border px-2.5 py-2 cursor-pointer transition-all ${
           isSelected
             ? 'border-cyan-300/80 bg-cyan-500/15 shadow-[0_0_18px_rgba(34,211,238,0.28)]'
-            : 'border-cyan-500/20 bg-slate-950/65 hover:border-cyan-400/55 hover:bg-slate-900/80'
+            : pinned
+              ? 'border-amber-400/35 border-l-2 border-l-amber-400/85 bg-amber-950/15 hover:border-amber-300/60 hover:bg-amber-950/25'
+              : 'border-cyan-500/20 bg-slate-950/65 hover:border-cyan-400/55 hover:bg-slate-900/80'
         }`}
       >
         <div className="flex items-start justify-between gap-2">
@@ -332,7 +317,9 @@ export function MemoryStationPanel({
                       className="flex items-center justify-between gap-1.5 rounded border border-cyan-500/20 bg-slate-950/85 px-2 py-1"
                     >
                       <div className="min-w-0 flex items-center gap-1.5">
-                        <span className="font-mono-tech text-[8px] px-1 py-0.2 rounded bg-cyan-400/15 text-cyan-200 uppercase shrink-0">
+                        <span
+                          className={`font-mono-tech text-[8px] px-1.5 py-0.2 rounded uppercase shrink-0 ${getPathBadgeClasses(item.label)}`}
+                        >
                           {item.label}
                         </span>
                         <span className="font-mono-tech text-[10px] text-slate-300 truncate">
@@ -384,31 +371,37 @@ export function MemoryStationPanel({
 
   return (
     <div
-      className="memory-3d-stage relative w-full h-full flex items-center justify-center"
+      className="memory-3d-stage relative h-full flex items-center justify-center"
       onPointerDown={(e) => {
         if (isSatelliteOpen) e.stopPropagation()
       }}
     >
       {/* A. Tarjeta Madre (MEMORIA // NÚCLEO) */}
       <motion.aside
+        layout
         animate={{
-          x: motherShiftX,
-          rotateY: motherRotateY,
-          scale: motherScale,
+          rotateY: isSatelliteOpen ? 5 : 0,
         }}
         transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-        className={`relative z-20 w-[92vw] sm:w-[440px] lg:w-[470px] h-full rounded-xl p-4 flex flex-col gap-2.5 overflow-hidden ${
+        style={{
+          width: isSatelliteOpen
+            ? 'clamp(320px, 31vw, 420px)'
+            : 'clamp(360px, 38vw, 480px)',
+          maxWidth: '92vw',
+          transformStyle: 'preserve-3d',
+        }}
+        className={`relative z-20 shrink-0 h-full max-h-[min(68vh,560px)] rounded-xl p-4 flex flex-col gap-2.5 overflow-hidden ${
           isActive
             ? 'holo-glass-3d orbital-card-focused'
             : 'holo-orbital-side-card'
-        }`}
+        } ${isSatelliteOpen ? 'memory-mother-dimmed hidden md:flex' : ''}`}
       >
-        {/* Cabecera limpia */}
+        {/* Cabecera limpia sin recortes */}
         <div className="flex items-center justify-between gap-2 border-b border-cyan-500/20 pb-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Brain className="w-4 h-4 shrink-0" style={{ color: theme.secondary }} />
             <h2
-              className="font-display text-xs tracking-[0.2em] uppercase truncate"
+              className="font-display text-xs tracking-[0.18em] uppercase whitespace-nowrap"
               style={{ color: theme.secondary }}
             >
               MEMORIA // NÚCLEO
@@ -572,28 +565,28 @@ export function MemoryStationPanel({
         </div>
       </motion.aside>
 
-      {/* Conector holográfico + B. Panel Satélite Extruido en 3D */}
+      {/* Conector holográfico real + B. Panel Satélite Extruido en 3D */}
       <AnimatePresence>
         {isSatelliteOpen && (
-          <>
-            {/* Línea y nodo holográfico conector entre Tarjeta Madre y Satélite */}
-            <motion.div
-              key="memory-connector"
-              initial={{ opacity: 0, scaleX: 0 }}
-              animate={{ opacity: 1, scaleX: 1 }}
-              exit={{ opacity: 0, scaleX: 0 }}
-              transition={{ duration: 0.22 }}
-              className="pointer-events-none hidden md:flex items-center absolute z-25"
-              style={{
-                left: '50%',
-                transform: `translateX(${isWideViewport ? 30 : 20}px)`,
-                width: isWideViewport ? '42px' : '28px',
-              }}
+          <motion.div
+            key="memory-satellite-wrapper"
+            initial={{ opacity: 0, x: -18, scale: 0.96 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -18, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 280, damping: 28 }}
+            style={{ transformStyle: 'preserve-3d' }}
+            className="flex items-center h-full max-h-[min(68vh,560px)] shrink-0"
+          >
+            {/* Conector holográfico anclado entre borde derecho Madre y borde izquierdo Inspector */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none hidden md:flex items-center shrink-0"
+              style={{ width: 'clamp(28px, 2.8vw, 40px)' }}
             >
-              <span className="w-2 h-2 rounded-full bg-cyan-300 shadow-[0_0_10px_rgba(34,211,238,0.9)]" />
-              <span className="flex-1 h-[1.5px] bg-gradient-to-r from-cyan-300/85 via-cyan-400/60 to-cyan-300/85" />
-              <span className="w-2 h-2 rounded-full bg-cyan-300 shadow-[0_0_10px_rgba(34,211,238,0.9)]" />
-            </motion.div>
+              <span className="w-2 h-2 -ml-1 rounded-full bg-cyan-300 shadow-[0_0_10px_rgba(34,211,238,0.95)] shrink-0" />
+              <span className="memory-connector-beam flex-1 h-[1.5px] bg-gradient-to-r from-cyan-300/90 via-cyan-400/70 to-cyan-300/90" />
+              <span className="w-2 h-2 -mr-1 rounded-full bg-cyan-300 shadow-[0_0_10px_rgba(34,211,238,0.95)] shrink-0" />
+            </div>
 
             {/* Panel Satélite 3D (Inspector / Editor / Creador) */}
             <motion.section
@@ -601,49 +594,46 @@ export function MemoryStationPanel({
               data-orbital-no-drag="true"
               onWheel={(e) => e.stopPropagation()}
               initial={{
-                opacity: 0,
-                x: satelliteShiftX - 45,
+                rotateY: -12,
                 z: 10,
-                rotateY: -18,
-                scale: 0.92,
               }}
               animate={{
-                opacity: 1,
-                x: satelliteShiftX,
-                z: 65,
-                rotateY: satelliteRotateY,
-                scale: 1,
+                rotateY: -6,
+                z: 36,
               }}
               exit={{
-                opacity: 0,
-                x: satelliteShiftX - 35,
+                rotateY: -12,
                 z: 0,
-                rotateY: -16,
-                scale: 0.92,
               }}
               transition={{ type: 'spring', stiffness: 280, damping: 26 }}
-              className="absolute z-30 w-[88vw] sm:w-[340px] lg:w-[375px] h-full rounded-xl holo-glass-3d orbital-card-focused p-4 flex flex-col gap-2.5 overflow-hidden"
+              style={{
+                width: 'clamp(410px, 38vw, 540px)',
+                maxWidth: '92vw',
+                transformStyle: 'preserve-3d',
+              }}
+              className="relative z-30 shrink-0 h-full max-h-[min(68vh,560px)] rounded-xl holo-glass-3d orbital-card-focused memory-satellite-glass p-4 flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between gap-2 border-b border-cyan-500/25 pb-2 shrink-0">
-                <span className="font-display text-[11px] tracking-[0.2em] text-cyan-200 uppercase truncate">
+              {/* Cabecera fija sin recortes */}
+              <div className="flex items-center justify-between gap-2 border-b border-cyan-500/25 pb-2.5 shrink-0">
+                <span className="font-display text-xs tracking-[0.18em] text-cyan-200 uppercase whitespace-nowrap">
                   {satelliteMode === 'create'
-                    ? 'NUEVA MEMORIA'
-                    : 'INSPECTOR // EDICIÓN'}
+                    ? 'NUEVA // MEMORIA'
+                    : 'INSPECTOR // MEMORIA'}
                 </span>
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {satelliteMode === 'edit' && selectedFact ? (
                     <button
                       type="button"
                       onClick={() => togglePin(selectedFact)}
                       title={
                         isFactPinned(selectedFact)
-                          ? 'Desfijar'
-                          : 'Fijar arriba'
+                          ? 'Desfijar recuerdo'
+                          : 'Fijar recuerdo arriba'
                       }
-                      className={`p-1.5 rounded border transition-colors cursor-pointer ${
+                      className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                         isFactPinned(selectedFact)
-                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
-                          : 'border-cyan-500/25 text-slate-300 hover:text-cyan-200'
+                          ? 'border-amber-400/60 bg-amber-500/20 text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.25)]'
+                          : 'border-cyan-500/25 text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50'
                       }`}
                     >
                       {isFactPinned(selectedFact) ? (
@@ -657,10 +647,10 @@ export function MemoryStationPanel({
                       type="button"
                       onClick={() => setFormPinned((prev) => !prev)}
                       title={formPinned ? 'No fijar al guardar' : 'Fijar al guardar'}
-                      className={`p-1.5 rounded border transition-colors cursor-pointer ${
+                      className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                         formPinned
-                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
-                          : 'border-cyan-500/25 text-slate-300 hover:text-cyan-200'
+                          ? 'border-amber-400/60 bg-amber-500/20 text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.25)]'
+                          : 'border-cyan-500/25 text-slate-300 hover:text-cyan-200 hover:border-cyan-400/50'
                       }`}
                     >
                       {formPinned ? (
@@ -674,112 +664,123 @@ export function MemoryStationPanel({
                     type="button"
                     onClick={closeSatellite}
                     title="Cerrar panel (Esc)"
-                    className="p-1.5 rounded border border-cyan-500/25 text-slate-300 hover:text-cyan-100 hover:border-cyan-400/55 cursor-pointer"
+                    className="p-1.5 rounded-lg border border-cyan-500/25 text-slate-300 hover:text-cyan-100 hover:border-cyan-400/55 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
+              {/* Formulario flex-col con cuerpo con scroll interno + footer fijo siempre visible */}
               <form
                 onSubmit={handleSave}
-                className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto pr-0.5"
+                className="flex-1 min-h-0 flex flex-col overflow-hidden pt-2.5"
               >
-                <div className="grid grid-cols-[120px_1fr] gap-2">
-                  <div className="flex flex-col gap-1">
-                    <label className="font-mono-tech text-[9px] tracking-wider text-slate-400 uppercase">
-                      Categoría
-                    </label>
-                    <select
-                      value={formCategory}
-                      onChange={(e) => setFormCategory(e.target.value)}
-                      className="rounded-lg border border-cyan-500/30 bg-slate-950/85 px-2 py-1.5 font-mono-tech text-[11px] text-slate-100 focus:outline-none focus:border-cyan-400"
-                    >
-                      {CATEGORY_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1 pb-2">
+                  {/* Grilla proporcional 12 columnas: Categoría (4) + Clave (8) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                    <div className="sm:col-span-4 flex flex-col gap-1">
+                      <label className="font-mono-tech text-[9px] tracking-wider text-slate-400 uppercase">
+                        Categoría
+                      </label>
+                      <select
+                        value={formCategory}
+                        onChange={(e) => setFormCategory(e.target.value)}
+                        className="w-full rounded-lg border border-cyan-500/30 bg-slate-950/85 px-2.5 py-1.5 font-mono-tech text-xs text-slate-100 focus:outline-none focus:border-cyan-400"
+                      >
+                        {CATEGORY_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-8 flex flex-col gap-1 min-w-0">
+                      <label className="font-mono-tech text-[9px] tracking-wider text-slate-400 uppercase">
+                        Clave
+                      </label>
+                      <input
+                        type="text"
+                        value={formKey}
+                        onChange={(e) => setFormKey(e.target.value)}
+                        placeholder="ej. creditrack_backend_description"
+                        className="w-full rounded-lg border border-cyan-500/30 bg-slate-950/85 px-2.5 py-1.5 font-mono-tech text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
                   </div>
 
-                  <div className="flex flex-col gap-1 min-w-0">
+                  {/* Rutas detectadas a ancho completo en 2 filas */}
+                  {satellitePaths.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="font-mono-tech text-[9px] tracking-wider text-cyan-300/85 uppercase">
+                        Rutas detectadas ({satellitePaths.length})
+                      </span>
+                      {satellitePaths.map((item) => {
+                        const isCopied = copiedPath === item.path
+                        return (
+                          <div
+                            key={item.path}
+                            className="rounded-lg border border-cyan-500/25 bg-slate-950/90 px-2.5 py-2 space-y-1.5"
+                          >
+                            {/* Fila superior: Badge de tipo + botón Copiar */}
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`inline-flex items-center font-mono-tech text-[9px] font-semibold tracking-wider px-2 py-0.5 rounded uppercase ${getPathBadgeClasses(item.label)}`}
+                              >
+                                {item.label}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => void handleCopyPath(item.path, e)}
+                                className="shrink-0 px-2 py-0.5 rounded border border-cyan-400/35 bg-cyan-500/15 text-cyan-100 hover:bg-cyan-500/25 font-mono-tech text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-emerald-300" />
+                                    <span className="text-emerald-300">Copiado</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    <span>Copiar</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            {/* Fila inferior: Ruta completa al 100% del ancho */}
+                            <p className="font-mono-tech text-xs text-slate-100 break-all leading-relaxed select-all">
+                              {item.path}
+                            </p>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {/* Contenido completo */}
+                  <div className="flex flex-col gap-1">
                     <label className="font-mono-tech text-[9px] tracking-wider text-slate-400 uppercase">
-                      Clave
+                      Contenido completo
                     </label>
-                    <input
-                      type="text"
-                      value={formKey}
-                      onChange={(e) => setFormKey(e.target.value)}
-                      placeholder="ej. genesis_backend"
-                      className="rounded-lg border border-cyan-500/30 bg-slate-950/85 px-2.5 py-1.5 font-mono-tech text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                    <textarea
+                      value={formContent}
+                      onChange={(e) => setFormContent(e.target.value)}
+                      rows={5}
+                      placeholder="Escribe el recuerdo, preferencias o rutas del proyecto..."
+                      className="w-full min-h-[120px] resize-y rounded-lg border border-cyan-500/30 bg-slate-950/85 p-2.5 text-xs text-slate-100 leading-relaxed placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
                     />
                   </div>
                 </div>
 
-                {/* Rutas detectadas con copia en 1 clic */}
-                {satellitePaths.length > 0 && (
-                  <div className="space-y-1">
-                    <span className="font-mono-tech text-[9px] tracking-wider text-cyan-300/80 uppercase">
-                      Rutas detectadas
-                    </span>
-                    {satellitePaths.map((item) => {
-                      const isCopied = copiedPath === item.path
-                      return (
-                        <div
-                          key={item.path}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-cyan-500/25 bg-slate-950/90 px-2.5 py-1.5"
-                        >
-                          <div className="min-w-0">
-                            <span className="inline-block font-mono-tech text-[8px] px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-200 uppercase mb-0.5">
-                              {item.label}
-                            </span>
-                            <p className="font-mono-tech text-[10px] text-slate-200 break-all">
-                              {item.path}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={(e) => void handleCopyPath(item.path, e)}
-                            className="shrink-0 px-2 py-1 rounded border border-cyan-400/35 bg-cyan-500/15 text-cyan-100 hover:bg-cyan-500/25 font-mono-tech text-[10px] flex items-center gap-1 cursor-pointer"
-                          >
-                            {isCopied ? (
-                              <>
-                                <Check className="w-3 h-3 text-emerald-300" />
-                                <span className="text-emerald-300">Copiado</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3 h-3" />
-                                <span>Copiar</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-
-                <div className="flex-1 flex flex-col gap-1 min-h-[120px]">
-                  <label className="font-mono-tech text-[9px] tracking-wider text-slate-400 uppercase">
-                    Contenido completo
-                  </label>
-                  <textarea
-                    value={formContent}
-                    onChange={(e) => setFormContent(e.target.value)}
-                    placeholder="Escribe el recuerdo, preferencias o rutas del proyecto..."
-                    className="flex-1 min-h-[110px] resize-none rounded-lg border border-cyan-500/30 bg-slate-950/85 p-2.5 text-xs text-slate-100 leading-relaxed placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-cyan-500/20 shrink-0">
+                {/* Footer fijo siempre visible sin scroll */}
+                <div className="flex items-center justify-between gap-2 pt-2.5 mt-1 border-t border-cyan-500/20 shrink-0">
                   {satelliteMode === 'edit' && selectedFact ? (
                     <button
                       type="button"
                       disabled={deletingId === selectedFact.id}
                       onClick={() => void handleDeleteClick()}
-                      className={`px-2.5 py-1.5 rounded-lg border font-mono-tech text-[10px] tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
+                      className={`px-3 py-1.5 rounded-lg border font-mono-tech text-[10px] tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
                         confirmDeleteId === selectedFact.id
                           ? 'border-rose-400 bg-rose-500/30 text-rose-100'
                           : 'border-rose-500/35 bg-rose-950/40 text-rose-300 hover:bg-rose-500/20'
@@ -799,7 +800,7 @@ export function MemoryStationPanel({
                   <button
                     type="submit"
                     disabled={!canSubmit}
-                    className="px-3.5 py-1.5 rounded-lg border border-cyan-400/60 bg-cyan-500/25 text-cyan-100 hover:bg-cyan-500/35 font-mono-tech text-[11px] tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                    className="px-4 py-1.5 rounded-lg border border-cyan-400/60 bg-cyan-500/25 text-cyan-100 hover:bg-cyan-500/35 font-mono-tech text-[11px] tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
                   >
                     <Save className="w-3.5 h-3.5" />
                     <span>{isSaving ? 'Guardando...' : 'Guardar'}</span>
@@ -807,7 +808,7 @@ export function MemoryStationPanel({
                 </div>
               </form>
             </motion.section>
-          </>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>

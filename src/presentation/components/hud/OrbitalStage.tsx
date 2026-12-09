@@ -185,8 +185,11 @@ export function OrbitalStage({
 
           const isMemoryStation = station.id === 'memory'
           const cardWidthClass = isMemoryStation
-            ? 'w-[92vw] sm:w-[460px] lg:w-[490px]'
+            ? 'w-auto max-w-[96vw]'
             : 'w-[90vw] sm:w-[370px] lg:w-[410px]'
+          const cardHeightClass = isMemoryStation
+            ? 'max-h-[min(68vh,560px)] h-[min(68vh,560px)] min-h-[340px]'
+            : 'max-h-[min(500px,calc(100vh-175px))] h-[min(470px,calc(100vh-175px))] min-h-[320px]'
 
           const cardStyle: CSSProperties = {
             transformOrigin: 'center center',
@@ -213,7 +216,7 @@ export function OrbitalStage({
                     onSelectStation(station.id)
                   }
                 }}
-                className={`orbital-card-shell relative ${cardWidthClass} max-h-[min(500px,calc(100vh-175px))] h-[min(470px,calc(100vh-175px))] min-h-[320px] rounded-xl ${
+                className={`orbital-card-shell relative ${cardWidthClass} ${cardHeightClass} rounded-xl ${
                   isMemoryStation
                     ? `overflow-visible ${metrics.isFocused ? '' : 'orbital-side-hover cursor-pointer'}`
                     : `overflow-hidden ${
