@@ -40,6 +40,20 @@ export interface AgentServerEvent {
   timestamp: string
 }
 
+export type CliJobStatus = 'completed' | 'failed' | 'timeout' | (string & {})
+
+export interface CliJobCompletedEvent {
+  type: 'cli_job_completed'
+  job_id: string
+  project_name: string
+  status: CliJobStatus
+  duration_seconds: number | null
+  report_path: string
+  mini_summary: string
+}
+
+export type RealtimeIncomingEvent = AgentServerEvent | CliJobCompletedEvent
+
 export interface ChatMessage {
   id: string
   role: 'user' | 'assistant' | 'system'
