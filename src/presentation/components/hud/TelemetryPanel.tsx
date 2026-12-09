@@ -403,7 +403,7 @@ export function TelemetryPanel({
   }, [])
 
   return (
-    <aside className="holo-glass-3d holo-tilt-left rounded-xl p-4 flex flex-col justify-between gap-3 h-full min-h-[280px] lg:min-h-0 overflow-hidden">
+    <aside className="holo-glass-3d holo-tilt-left rounded-xl p-4 flex flex-col justify-between gap-2.5 h-full min-h-0 overflow-y-auto">
       {/* Cabecera de estado */}
       <div>
         <div className="flex items-center gap-2">
@@ -442,10 +442,10 @@ export function TelemetryPanel({
       </div>
 
       {/* Globo Holográfico 3D Canvas 2D */}
-      <div className="flex flex-col items-center justify-center">
+      <div className="flex flex-col items-center justify-center shrink-0">
         <div
           ref={globeWrapRef}
-          className="w-32 h-32 flex items-center justify-center"
+          className="w-24 h-24 sm:w-28 sm:h-28 flex items-center justify-center"
         >
           <canvas
             ref={globeCanvasRef}

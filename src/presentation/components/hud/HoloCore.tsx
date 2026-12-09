@@ -20,6 +20,7 @@ export interface HoloCoreProps {
   orbitalAngleDeg?: number
   activeStation?: OrbitalStationId
   audioLevelRef?: RefObject<number>
+  paused?: boolean
 }
 
 interface StateMotionConfig {
@@ -105,16 +106,18 @@ export function HoloCore({
   orbitalAngleDeg = 0,
   activeStation = 'core',
   audioLevelRef,
+  paused = false,
 }: HoloCoreProps) {
   const mountRef = useRef<HTMLDivElement | null>(null)
   const statusRef = useRef<AgentStatus>(status)
   statusRef.current = status
   const orbitalAngleRef = useRef<number>(orbitalAngleDeg)
   orbitalAngleRef.current = orbitalAngleDeg
-  const activeStationRef = useRef<OrbitalStationId>(activeStation)
-  activeStationRef.current = activeStation
   const externalAudioLevelRef = useRef<RefObject<number> | undefined>(audioLevelRef)
   externalAudioLevelRef.current = audioLevelRef
+  const pausedRef = useRef<boolean>(paused)
+  pausedRef.current = paused
+  const resumeLoopRef = useRef<(() => void) | null>(null)
 
   const [webglFailed, setWebglFailed] = useState(false)
 
@@ -350,14 +353,12 @@ export function HoloCore({
     let currentScale = 1
     let currentAudioLevel = 0
     let currentOrbitRotY = -(orbitalAngleRef.current * Math.PI) / 180
-    let currentOffsetX = 0
-    let currentDepthScale = 1
     let elapsed = 0
     let animationFrameId = 0
     let isDisposed = false
 
     const animate = () => {
-      if (isDisposed || document.hidden) {
+      if (isDisposed || document.hidden || pausedRef.current) {
         animationFrameId = 0
         return
       }
@@ -378,17 +379,6 @@ export function HoloCore({
       currentOrbitRotY += (targetOrbitRotY - currentOrbitRotY) * orbitSmooth
       rootGroup.rotation.y = currentOrbitRotY
       particlesPoints.rotation.y = currentOrbitRotY * 0.6
-
-      const station = activeStationRef.current
-      const targetOffsetX =
-        station === 'genesis' ? -1.35 : station === 'system' ? 1.35 : 0
-      const targetDepthScale =
-        station === 'core' ? 1.0 : station === 'memory' ? 0.72 : 0.82
-      currentOffsetX += (targetOffsetX - currentOffsetX) * orbitSmooth
-      currentDepthScale += (targetDepthScale - currentDepthScale) * orbitSmooth
-      rootGroup.position.x = currentOffsetX
-      rootGroup.scale.setScalar(currentDepthScale)
-      particlesPoints.position.x = currentOffsetX * 0.65
 
       targetPrimary.set(stTheme.primary)
       targetSecondary.set(stTheme.secondary)
@@ -469,8 +459,8 @@ export function HoloCore({
       animationFrameId = requestAnimationFrame(animate)
     }
 
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
+    const syncLoopState = () => {
+      if (document.hidden || pausedRef.current) {
         if (animationFrameId) {
           cancelAnimationFrame(animationFrameId)
           animationFrameId = 0
@@ -481,14 +471,14 @@ export function HoloCore({
       }
     }
 
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    if (!document.hidden) {
-      animationFrameId = requestAnimationFrame(animate)
-    }
+    resumeLoopRef.current = syncLoopState
+    document.addEventListener('visibilitychange', syncLoopState)
+    syncLoopState()
 
     return () => {
       isDisposed = true
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      resumeLoopRef.current = null
+      document.removeEventListener('visibilitychange', syncLoopState)
       cancelAnimationFrame(animationFrameId)
       resizeObserver.disconnect()
       for (const g of disposables.geometries) g.dispose()
@@ -502,19 +492,15 @@ export function HoloCore({
     }
   }, [])
 
+  useEffect(() => {
+    resumeLoopRef.current?.()
+  }, [paused])
+
   const isCoreFocused = activeStation === 'core'
-  const emblemShiftClass =
-    activeStation === 'genesis'
-      ? '-translate-x-28 sm:-translate-x-44 scale-75 opacity-55'
-      : activeStation === 'system'
-        ? 'translate-x-28 sm:translate-x-44 scale-75 opacity-55'
-        : activeStation === 'memory'
-          ? 'scale-70 opacity-30'
-          : 'translate-x-0 scale-100 opacity-100'
 
   return (
     <div
-      className={`relative w-full h-full min-h-[420px] lg:min-h-0 flex-1 flex items-center justify-center select-none transition-opacity duration-500 ${
+      className={`relative w-full h-full min-h-[380px] lg:min-h-0 flex-1 flex items-center justify-center select-none transition-opacity duration-500 ${
         isConnected ? 'opacity-100' : 'opacity-65'
       }`}
     >
@@ -555,7 +541,7 @@ export function HoloCore({
 
       {/* Emblema Central Hexagonal G perfectamente centrado sobre la esfera */}
       <motion.div
-        className={`pointer-events-none absolute inset-0 translate-y-1 flex items-center justify-center z-10 transition-all duration-500 ${emblemShiftClass}`}
+        className="pointer-events-none absolute inset-0 translate-y-1 flex items-center justify-center z-10"
         animate={{ scale: [0.96, 1.04, 0.96], opacity: [0.9, 1, 0.9] }}
         transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
       >
