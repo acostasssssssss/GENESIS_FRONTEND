@@ -127,18 +127,28 @@ body,
 
 .orbital-card-shell {
   transform-style: preserve-3d;
-  will-change: transform, opacity;
+  will-change: transform, opacity, filter;
   backface-visibility: hidden;
   transition: border-color 0.35s ease, box-shadow 0.35s ease;
 }
 
 .orbital-card-focused {
+  background: linear-gradient(
+    180deg,
+    rgba(3, 10, 26, 0.88) 0%,
+    rgba(2, 6, 18, 0.94) 100%
+  );
   border-color: color-mix(in srgb, var(--holo-secondary) 72%, transparent);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--holo-secondary) 65%, transparent),
     inset 0 0 28px color-mix(in srgb, var(--holo-primary) 14%, transparent),
-    0 14px 40px rgba(0, 6, 22, 0.78),
+    0 14px 40px rgba(0, 6, 22, 0.82),
     0 0 34px color-mix(in srgb, var(--holo-glow) 46%, transparent);
+}
+
+.orbital-side-hover:hover {
+  opacity: 0.78 !important;
+  filter: blur(0.6px) !important;
 }
 
 /* Tarjetas laterales livianas: sin backdrop-filter pesado para ahorrar GPU en portátiles */

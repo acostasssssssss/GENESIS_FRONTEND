@@ -3,10 +3,8 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertTriangle,
   AudioLines,
-  ChevronLeft,
-  ChevronRight,
-  Compass,
   Ear,
+  Keyboard,
   Mic,
   MicOff,
   Send,
@@ -19,10 +17,7 @@ import { useGenesisAgent } from '../../application/hooks/useGenesisAgent'
 import { useGenesisMemory } from '../../application/hooks/useGenesisMemory'
 import { useGenesisStandby } from '../../application/hooks/useGenesisStandby'
 import { useGenesisVoice } from '../../application/hooks/useGenesisVoice'
-import {
-  useOrbitalCarousel,
-  type OrbitalStationId,
-} from '../../application/hooks/useOrbitalCarousel'
+import { useOrbitalCarousel } from '../../application/hooks/useOrbitalCarousel'
 import {
   bringAppWindowToFront,
   playWakeChime,
@@ -114,6 +109,8 @@ function renderCleanSubtitle(text: string): ReactNode[] {
 export function GenesisHudPage() {
   const [isConsoleOpen, setIsConsoleOpen] = useState(false)
   const [quickCommand, setQuickCommand] = useState('')
+  const [isCommandExpanded, setIsCommandExpanded] = useState(false)
+  const quickInputRef = useRef<HTMLInputElement | null>(null)
   const [showReplySubtitle, setShowReplySubtitle] = useState(false)
   const [cliJobBadge, setCliJobBadge] = useState<string | null>(null)
   const [isAutoListenEnabled, setIsAutoListenEnabled] = useState<boolean>(() =>
@@ -132,7 +129,6 @@ export function GenesisHudPage() {
     isDragging,
     parallax,
     goToStation,
-    stepBy,
     bindStageHandlers,
   } = useOrbitalCarousel('core')
   const lastSpokenIdRef = useRef<string | null>(null)
@@ -297,14 +293,6 @@ export function GenesisHudPage() {
 
   const handleToggleConsole = () => {
     setIsConsoleOpen((prev) => !prev)
-  }
-
-  const handleToggleMemory = () => {
-    if (activeStation === 'memory') {
-      goToStation('core')
-    } else {
-      goToStation('memory')
-    }
   }
 
   const effectiveAgentStatus: AgentStatus = isListening
@@ -558,14 +546,9 @@ export function GenesisHudPage() {
     clearAutoListenTimer()
     sendMessage(quickCommand.trim())
     setQuickCommand('')
+    setIsCommandExpanded(false)
+    quickInputRef.current?.blur()
   }
-
-  const compassOrder: { id: OrbitalStationId; label: string }[] = [
-    { id: 'system', label: 'Sistema' },
-    { id: 'core', label: 'Núcleo' },
-    { id: 'genesis', label: 'Génesis' },
-    { id: 'memory', label: 'Memoria' },
-  ]
 
   return (
     <div
@@ -605,8 +588,8 @@ export function GenesisHudPage() {
         />
       </svg>
 
-      {/* Arco superior fijo de cabina: estado del backend + brújula orbital 360° */}
-      <div className="cockpit-arc-top relative z-30 shrink-0 flex flex-col gap-1.5 pb-1.5">
+      {/* Arco superior fijo minimalista de una sola línea */}
+      <div className="cockpit-arc-top relative z-40 shrink-0 pb-1">
         <StatusHeader
           connectionState={connectionState}
           agentStatus={effectiveAgentStatus}
@@ -616,9 +599,7 @@ export function GenesisHudPage() {
           messageCount={messages.length}
           isConsoleOpen={isConsoleOpen}
           onToggleConsole={handleToggleConsole}
-          memoryCount={memoryTotal}
-          isMemoryOpen={activeStation === 'memory'}
-          onToggleMemory={handleToggleMemory}
+          onRefreshState={() => void refreshFacts()}
           onReconnect={reconnect}
           onResetSession={() => {
             handleManualStopSpeaking()
@@ -632,67 +613,6 @@ export function GenesisHudPage() {
           onToggleVoiceEnabled={toggleVoiceEnabled}
           onSelectVoice={setSelectedVoice}
         />
-
-        {/* Brújula orbital discreta */}
-        <div className="flex items-center justify-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={() => stepBy(-1)}
-            title="Girar a la izquierda (←)"
-            className="p-1 rounded-full border border-cyan-500/25 bg-slate-950/65 text-slate-300 hover:text-cyan-200 hover:border-cyan-400/55 transition-colors cursor-pointer"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-
-          <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-cyan-500/25 bg-slate-950/70 font-mono-tech text-[10px] sm:text-[11px] tracking-[0.16em]">
-            <Compass
-              className="w-3 h-3 mr-0.5 hidden sm:inline"
-              style={{ color: activeTheme.secondary }}
-            />
-            {compassOrder.map((st, idx) => {
-              const isActive = activeStation === st.id
-              return (
-                <div key={st.id} className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => goToStation(st.id)}
-                    className={`px-2 py-0.5 rounded-full uppercase transition-all cursor-pointer ${
-                      isActive
-                        ? 'font-semibold text-white bg-cyan-500/20 border border-cyan-400/55'
-                        : 'text-slate-400 hover:text-slate-100 border border-transparent'
-                    }`}
-                    style={
-                      isActive
-                        ? {
-                            borderColor: activeTheme.secondary,
-                            color: activeTheme.secondary,
-                          }
-                        : undefined
-                    }
-                  >
-                    {st.label}
-                  </button>
-                  {idx < compassOrder.length - 1 && (
-                    <span className="text-slate-700">·</span>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => stepBy(1)}
-            title="Girar a la derecha (→)"
-            className="p-1 rounded-full border border-cyan-500/25 bg-slate-950/65 text-slate-300 hover:text-cyan-200 hover:border-cyan-400/55 transition-colors cursor-pointer"
-          >
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-
-          <span className="hidden lg:inline font-mono-tech text-[9px] tracking-[0.14em] text-slate-500 uppercase ml-1">
-            Arrastra · ←→ · Shift+Scroll
-          </span>
-        </div>
       </div>
 
       {/* Banner discreto de alerta */}
@@ -703,15 +623,14 @@ export function GenesisHudPage() {
         </div>
       )}
 
-      {/* Escenario Orbital 3D Infinito de 360° (4 estaciones cada 90°) */}
+      {/* Escenario Orbital 3D Infinito de 360° (4 estaciones unificadas cada 90°) */}
       <OrbitalStage
         angleDeg={angleDeg}
-        activeStation={activeStation}
         isDragging={isDragging}
         parallax={parallax}
         onSelectStation={goToStation}
         bindStageHandlers={bindStageHandlers}
-        coreLayer={
+        renderCore={(isCorePaused) => (
           <HoloCore
             status={effectiveAgentStatus}
             connectionState={connectionState}
@@ -720,8 +639,9 @@ export function GenesisHudPage() {
             orbitalAngleDeg={angleDeg}
             activeStation={activeStation}
             audioLevelRef={audioLevelRef}
+            paused={isCorePaused}
           />
-        }
+        )}
         stations={{
           system: (
             <TelemetryPanel
@@ -854,8 +774,8 @@ export function GenesisHudPage() {
           )}
         </AnimatePresence>
 
-        {/* Barra de comandos siempre accesible + controles de voz */}
-        <div className="w-full max-w-4xl flex flex-wrap items-center justify-center gap-2">
+        {/* Dock flotante minimalista centrado + cápsula de comando expandible */}
+        <div className="flex items-center justify-center gap-2 max-w-[96vw]">
           <motion.button
             type="button"
             disabled={isMicDisabled}
@@ -893,30 +813,61 @@ export function GenesisHudPage() {
             )}
           </motion.button>
 
+          {/* Cápsula de comando compacta (195px) que se expande suavemente al enfocar */}
           <form
             onSubmit={handleQuickCommandSubmit}
-            className="flex-1 min-w-[200px] max-w-md flex items-center gap-1.5 px-3 py-1.5 rounded-full holo-glass-3d"
+            onClick={() => {
+              if (!isCommandExpanded) {
+                setIsCommandExpanded(true)
+                requestAnimationFrame(() => quickInputRef.current?.focus())
+              }
+            }}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full holo-glass-3d transition-[width] duration-300 ease-out ${
+              isCommandExpanded || quickCommand.length > 0
+                ? 'w-[min(460px,62vw)]'
+                : 'w-[190px] sm:w-[215px] cursor-text'
+            }`}
           >
+            <Keyboard
+              className="w-3.5 h-3.5 shrink-0 opacity-75"
+              style={{ color: activeTheme.secondary }}
+            />
             <input
+              ref={quickInputRef}
               type="text"
               value={quickCommand}
+              onFocus={() => setIsCommandExpanded(true)}
+              onBlur={() => {
+                if (!quickCommand.trim()) {
+                  setIsCommandExpanded(false)
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setQuickCommand('')
+                  setIsCommandExpanded(false)
+                  e.currentTarget.blur()
+                }
+              }}
               onChange={(e) => setQuickCommand(e.target.value)}
               placeholder={
                 connectionState === 'connected'
-                  ? 'Escribe un comando para GÉNESIS...'
-                  : 'Esperando conexión con el backend...'
+                  ? 'Escribir comando...'
+                  : 'Conectando...'
               }
               disabled={connectionState !== 'connected' || isProcessing}
-              className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none disabled:opacity-50"
+              className="flex-1 min-w-0 bg-transparent text-xs sm:text-[13px] text-slate-100 placeholder:text-slate-400/80 focus:outline-none disabled:opacity-50"
             />
-            <button
-              type="submit"
-              disabled={!canSendQuickCommand}
-              title="Enviar comando"
-              className="p-1.5 rounded-full border border-cyan-400/40 bg-cyan-500/20 text-cyan-100 hover:bg-cyan-500/30 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-            >
-              <Send className="w-3.5 h-3.5" />
-            </button>
+            {(isCommandExpanded || quickCommand.length > 0) && (
+              <button
+                type="submit"
+                disabled={!canSendQuickCommand}
+                title="Enviar comando"
+                className="p-1.5 rounded-full border border-cyan-400/45 bg-cyan-500/20 text-cyan-100 hover:bg-cyan-500/30 transition-colors cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            )}
           </form>
 
           {isListening && (
@@ -925,20 +876,18 @@ export function GenesisHudPage() {
                 type="button"
                 onClick={stopListening}
                 title="Enviar audio ahora"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-400/55 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
+                className="p-2.5 rounded-full border border-emerald-400/55 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30 transition-colors cursor-pointer shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>Enviar</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleManualCancelListening}
                 title="Cancelar dictado"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
+                className="p-2.5 rounded-full border border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>Cancelar</span>
               </button>
             </>
           )}
@@ -947,11 +896,10 @@ export function GenesisHudPage() {
             <button
               type="button"
               onClick={handleManualStopSpeaking}
-              title="Detener audio de GÉNESIS"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 font-mono-tech text-xs tracking-wider transition-colors cursor-pointer"
+              title="Detener voz de GÉNESIS"
+              className="p-2.5 rounded-full border border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25 transition-colors cursor-pointer shrink-0"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
-              <span>Detener voz</span>
             </button>
           )}
 
@@ -960,20 +908,14 @@ export function GenesisHudPage() {
               <button
                 type="button"
                 onClick={handleToggleAutoListen}
-                title={
+                title={`Conversación continua: ${isAutoListenEnabled ? 'ON' : 'OFF'}`}
+                className={`p-2.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
                   isAutoListenEnabled
-                    ? 'Modo conversación continua activo: el micrófono se reabre tras cada respuesta de GÉNESIS'
-                    : 'Modo manual: pulsa el micrófono cuando quieras hablar'
-                }
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border font-mono-tech text-[11px] tracking-wider transition-colors cursor-pointer ${
-                  isAutoListenEnabled
-                    ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
-                    : 'border-slate-600/60 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+                    ? 'border-cyan-400/55 bg-cyan-500/18 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.28)] hover:bg-cyan-500/28'
+                    : 'border-slate-700/70 bg-slate-950/65 text-slate-500 hover:text-slate-200'
                 }`}
               >
                 <AudioLines className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Conversación:</span>
-                <span>{isAutoListenEnabled ? 'ON' : 'OFF'}</span>
               </button>
 
               <button
@@ -981,20 +923,18 @@ export function GenesisHudPage() {
                 onClick={handleToggleStandby}
                 title={
                   wakeWordAvailable === false
-                    ? "Escucha pasiva: doble aplauso activo (wake word 'Génesis' no disponible en backend)"
-                    : "Escucha pasiva: di 'Génesis' o haz doble aplauso"
+                    ? `Standby (doble aplauso): ${isStandbyEnabled ? 'ON' : 'OFF'}`
+                    : `Standby ('Génesis' / doble aplauso): ${isStandbyEnabled ? 'ON' : 'OFF'}`
                 }
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border font-mono-tech text-[11px] tracking-wider transition-colors cursor-pointer ${
+                className={`p-2.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
                   isStandbyEnabled
                     ? isStandbyActive
-                      ? 'border-violet-400/55 bg-violet-500/20 text-violet-200 hover:bg-violet-500/30'
-                      : 'border-violet-400/35 bg-violet-500/10 text-violet-300/80 hover:bg-violet-500/20'
-                    : 'border-slate-600/60 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+                      ? 'border-violet-400/60 bg-violet-500/22 text-violet-200 shadow-[0_0_12px_rgba(167,139,250,0.3)] hover:bg-violet-500/32'
+                      : 'border-violet-400/35 bg-violet-500/12 text-violet-300/80 hover:bg-violet-500/20'
+                    : 'border-slate-700/70 bg-slate-950/65 text-slate-500 hover:text-slate-200'
                 }`}
               >
                 <Ear className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Standby:</span>
-                <span>{isStandbyEnabled ? 'ON' : 'OFF'}</span>
               </button>
             </>
           )}
@@ -1002,10 +942,10 @@ export function GenesisHudPage() {
           <button
             type="button"
             onClick={() => setIsConsoleOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full holo-glass-3d text-slate-100 hover:brightness-110 font-mono-tech text-[11px] tracking-wider transition-all cursor-pointer"
+            title={`Historial / Consola (${messages.length})`}
+            className="p-2.5 rounded-full holo-glass-3d text-slate-200 hover:brightness-115 transition-all cursor-pointer shrink-0"
           >
             <Terminal className="w-3.5 h-3.5" style={{ color: activeTheme.secondary }} />
-            <span>Historial</span>
           </button>
         </div>
       </footer>
