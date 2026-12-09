@@ -198,6 +198,7 @@ export function GenesisHudPage() {
     memoryError,
     refreshFacts,
     saveFact,
+    togglePinFact,
     removeFact,
     setSelectedCategory: setMemoryCategory,
   } = useGenesisMemory()
@@ -701,6 +702,7 @@ export function GenesisHudPage() {
               onSelectCategory={setMemoryCategory}
               onRefresh={() => void refreshFacts()}
               onSaveFact={saveFact}
+              onTogglePin={togglePinFact}
               onRemoveFact={removeFact}
             />
           ),

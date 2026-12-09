@@ -27,11 +27,8 @@ import type { MemoryFact, MemoryFactInput } from '../../../domain/entities/memor
 import type { HoloTheme } from '../../theme/holoTheme'
 import {
   extractMemoryPaths,
-  getFactPinToken,
   groupProjectMemories,
   isFactPinned,
-  readPinnedMemoryKeys,
-  writePinnedMemoryKeys,
 } from './memoryHelpers'
 
 export interface MemoryStationPanelProps {
@@ -47,6 +44,7 @@ export interface MemoryStationPanelProps {
   onSelectCategory: (category: string) => void
   onRefresh: () => void
   onSaveFact: (input: MemoryFactInput) => Promise<boolean>
+  onTogglePin: (fact: MemoryFact) => Promise<boolean>
   onRemoveFact: (factId: number | string) => Promise<boolean>
 }
 
@@ -84,6 +82,7 @@ export function MemoryStationPanel({
   onSelectCategory,
   onRefresh,
   onSaveFact,
+  onTogglePin,
   onRemoveFact,
 }: MemoryStationPanelProps) {
   const [searchQuery, setSearchQuery] = useState('')
@@ -92,12 +91,10 @@ export function MemoryStationPanel({
   const [formCategory, setFormCategory] = useState<string>('identidad')
   const [formKey, setFormKey] = useState<string>('')
   const [formContent, setFormContent] = useState<string>('')
+  const [formPinned, setFormPinned] = useState<boolean>(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | string | null>(null)
   const [copiedPath, setCopiedPath] = useState<string | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
-  const [pinnedTokens, setPinnedTokens] = useState<string[]>(() =>
-    readPinnedMemoryKeys(),
-  )
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1366,
   )
@@ -132,27 +129,12 @@ export function MemoryStationPanel({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [satelliteMode])
 
-  const pinnedSet = useMemo(() => new Set(pinnedTokens), [pinnedTokens])
-
   const togglePin = (fact: MemoryFact, e?: ReactMouseEvent) => {
     e?.stopPropagation()
-    const token = getFactPinToken(fact)
-    setPinnedTokens((prev) => {
-      const exists =
-        prev.includes(token) ||
-        prev.includes(String(fact.id)) ||
-        prev.includes(fact.key.toLowerCase())
-      const next = exists
-        ? prev.filter(
-            (t) =>
-              t !== token &&
-              t !== String(fact.id) &&
-              t !== fact.key.toLowerCase(),
-          )
-        : [token, ...prev]
-      writePinnedMemoryKeys(next)
-      return next
-    })
+    if (selectedFactId === fact.id) {
+      setFormPinned(!isFactPinned(fact))
+    }
+    void onTogglePin(fact)
   }
 
   const handleCopyPath = async (path: string, e?: ReactMouseEvent) => {
@@ -198,19 +180,19 @@ export function MemoryStationPanel({
         )
       : base
 
-    // Fijados siempre arriba
+    // Fijados siempre arriba (fuente de verdad: is_pinned del backend)
     return [...matched].sort((a, b) => {
-      const aPinned = isFactPinned(a, pinnedSet) ? 1 : 0
-      const bPinned = isFactPinned(b, pinnedSet) ? 1 : 0
+      const aPinned = isFactPinned(a) ? 1 : 0
+      const bPinned = isFactPinned(b) ? 1 : 0
       return bPinned - aPinned
     })
-  }, [facts, selectedCategory, searchQuery, pinnedSet])
+  }, [facts, selectedCategory, searchQuery])
 
   const { pinnedFacts, projectGroups, regularFacts } = useMemo(() => {
     const pinned: MemoryFact[] = []
     const unpinned: MemoryFact[] = []
     for (const f of filteredFacts) {
-      if (isFactPinned(f, pinnedSet)) pinned.push(f)
+      if (isFactPinned(f)) pinned.push(f)
       else unpinned.push(f)
     }
     const grouped = groupProjectMemories(unpinned)
@@ -219,7 +201,7 @@ export function MemoryStationPanel({
       projectGroups: grouped.groups,
       regularFacts: grouped.ungrouped,
     }
-  }, [filteredFacts, pinnedSet])
+  }, [filteredFacts])
 
   const selectedFact = useMemo(
     () => facts.find((f) => f.id === selectedFactId) ?? null,
@@ -231,6 +213,7 @@ export function MemoryStationPanel({
     setFormCategory(normalizeCategory(fact.category))
     setFormKey(fact.key)
     setFormContent(fact.content)
+    setFormPinned(isFactPinned(fact))
     setConfirmDeleteId(null)
     setSatelliteMode('edit')
   }
@@ -242,6 +225,7 @@ export function MemoryStationPanel({
     )
     setFormKey('')
     setFormContent('')
+    setFormPinned(false)
     setConfirmDeleteId(null)
     setSatelliteMode('create')
   }
@@ -258,10 +242,15 @@ export function MemoryStationPanel({
   const handleSave = async (e: FormEvent) => {
     e.preventDefault()
     if (!canSubmit) return
+    const currentPinned =
+      satelliteMode === 'edit' && selectedFact
+        ? isFactPinned(selectedFact)
+        : formPinned
     const ok = await onSaveFact({
       category: formCategory,
       key: formKey.trim(),
       content: formContent.trim(),
+      is_pinned: currentPinned,
     })
     if (ok) {
       closeSatellite()
@@ -297,7 +286,7 @@ export function MemoryStationPanel({
   )
 
   const renderFactCard = (fact: MemoryFact) => {
-    const pinned = isFactPinned(fact, pinnedSet)
+    const pinned = isFactPinned(fact)
     const isSelected = isSatelliteOpen && selectedFactId === fact.id
     const paths = extractMemoryPaths(fact.content)
 
@@ -642,22 +631,39 @@ export function MemoryStationPanel({
                     : 'INSPECTOR // EDICIÓN'}
                 </span>
                 <div className="flex items-center gap-1 shrink-0">
-                  {satelliteMode === 'edit' && selectedFact && (
+                  {satelliteMode === 'edit' && selectedFact ? (
                     <button
                       type="button"
                       onClick={() => togglePin(selectedFact)}
                       title={
-                        isFactPinned(selectedFact, pinnedSet)
+                        isFactPinned(selectedFact)
                           ? 'Desfijar'
                           : 'Fijar arriba'
                       }
                       className={`p-1.5 rounded border transition-colors cursor-pointer ${
-                        isFactPinned(selectedFact, pinnedSet)
+                        isFactPinned(selectedFact)
                           ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
                           : 'border-cyan-500/25 text-slate-300 hover:text-cyan-200'
                       }`}
                     >
-                      {isFactPinned(selectedFact, pinnedSet) ? (
+                      {isFactPinned(selectedFact) ? (
+                        <PinOff className="w-3.5 h-3.5" />
+                      ) : (
+                        <Pin className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setFormPinned((prev) => !prev)}
+                      title={formPinned ? 'No fijar al guardar' : 'Fijar al guardar'}
+                      className={`p-1.5 rounded border transition-colors cursor-pointer ${
+                        formPinned
+                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-300'
+                          : 'border-cyan-500/25 text-slate-300 hover:text-cyan-200'
+                      }`}
+                    >
+                      {formPinned ? (
                         <PinOff className="w-3.5 h-3.5" />
                       ) : (
                         <Pin className="w-3.5 h-3.5" />

@@ -70,9 +70,9 @@ export function readPinnedMemoryKeys(): string[] {
   }
 }
 
-export function writePinnedMemoryKeys(keys: string[]): void {
+export function clearPinnedMemoryKeys(): void {
   try {
-    localStorage.setItem(PINNED_MEMORIES_STORAGE_KEY, JSON.stringify(keys))
+    localStorage.removeItem(PINNED_MEMORIES_STORAGE_KEY)
   } catch {
     // Ignorar errores de almacenamiento
   }
@@ -82,12 +82,19 @@ export function getFactPinToken(fact: MemoryFact): string {
   return `${fact.id}:${fact.key.toLowerCase()}`
 }
 
-export function isFactPinned(fact: MemoryFact, pinnedTokens: Set<string>): boolean {
+export function matchesLegacyPinnedToken(
+  fact: MemoryFact,
+  legacyTokens: Set<string>,
+): boolean {
   return (
-    pinnedTokens.has(getFactPinToken(fact)) ||
-    pinnedTokens.has(String(fact.id)) ||
-    pinnedTokens.has(fact.key.toLowerCase())
+    legacyTokens.has(getFactPinToken(fact)) ||
+    legacyTokens.has(String(fact.id)) ||
+    legacyTokens.has(fact.key.toLowerCase())
   )
+}
+
+export function isFactPinned(fact: MemoryFact): boolean {
+  return Boolean(fact.is_pinned)
 }
 
 function extractProjectPrefix(key: string): string | null {
