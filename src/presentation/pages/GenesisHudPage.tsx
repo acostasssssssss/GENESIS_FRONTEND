@@ -697,6 +697,7 @@ export function GenesisHudPage() {
               deletingId={deletingMemoryId}
               memoryError={memoryError}
               theme={activeTheme}
+              isActive={activeStation === 'memory'}
               onSelectCategory={setMemoryCategory}
               onRefresh={() => void refreshFacts()}
               onSaveFact={saveFact}

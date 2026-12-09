@@ -183,10 +183,10 @@ export function OrbitalStage({
           const delta = shortestAngularDelta(station.angleDeg, angleDeg)
           const metrics = projectUnifiedOrbitalItem(delta, viewportWidth, false)
 
-          const cardWidthClass =
-            station.id === 'memory'
-              ? 'w-[92vw] sm:w-[460px] lg:w-[500px]'
-              : 'w-[90vw] sm:w-[370px] lg:w-[410px]'
+          const isMemoryStation = station.id === 'memory'
+          const cardWidthClass = isMemoryStation
+            ? 'w-[92vw] sm:w-[460px] lg:w-[490px]'
+            : 'w-[90vw] sm:w-[370px] lg:w-[410px]'
 
           const cardStyle: CSSProperties = {
             transformOrigin: 'center center',
@@ -213,14 +213,18 @@ export function OrbitalStage({
                     onSelectStation(station.id)
                   }
                 }}
-                className={`orbital-card-shell relative ${cardWidthClass} max-h-[min(500px,calc(100vh-175px))] h-[min(470px,calc(100vh-175px))] min-h-[320px] rounded-xl overflow-hidden ${
-                  metrics.isFocused
-                    ? 'holo-glass-3d orbital-card-focused'
-                    : 'holo-orbital-side-card orbital-side-hover cursor-pointer'
+                className={`orbital-card-shell relative ${cardWidthClass} max-h-[min(500px,calc(100vh-175px))] h-[min(470px,calc(100vh-175px))] min-h-[320px] rounded-xl ${
+                  isMemoryStation
+                    ? `overflow-visible ${metrics.isFocused ? '' : 'orbital-side-hover cursor-pointer'}`
+                    : `overflow-hidden ${
+                        metrics.isFocused
+                          ? 'holo-glass-3d orbital-card-focused'
+                          : 'holo-orbital-side-card orbital-side-hover cursor-pointer'
+                      }`
                 }`}
               >
                 <div
-                  className={`w-full h-full overflow-y-auto ${
+                  className={`w-full h-full ${isMemoryStation ? 'overflow-visible' : 'overflow-y-auto'} ${
                     metrics.isFocused
                       ? 'pointer-events-auto select-text'
                       : 'pointer-events-none'
@@ -230,7 +234,7 @@ export function OrbitalStage({
                 </div>
 
                 {!metrics.isFocused && !metrics.isRear && (
-                  <div className="pointer-events-none absolute top-2.5 right-3 px-2 py-0.5 rounded-full border border-cyan-400/40 bg-slate-950/85 font-mono-tech text-[9px] tracking-[0.18em] text-cyan-200 uppercase">
+                  <div className="pointer-events-none absolute top-2.5 right-3 z-30 px-2 py-0.5 rounded-full border border-cyan-400/40 bg-slate-950/85 font-mono-tech text-[9px] tracking-[0.18em] text-cyan-200 uppercase">
                     {station.label}
                   </div>
                 )}
