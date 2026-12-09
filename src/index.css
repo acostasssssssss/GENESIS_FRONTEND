@@ -162,10 +162,58 @@ body,
   filter: blur(0.6px) !important;
 }
 
-/* Escenario 3D de doble plano para la estación de Memoria */
+/* Escenario 3D de doble plano para la estación de Memoria (cabina curva centrada) */
 .memory-3d-stage {
-  perspective: 1200px;
+  perspective: 1400px;
   transform-style: preserve-3d;
+}
+
+.memory-mother-dimmed {
+  opacity: 0.86;
+  transition: opacity 0.25s ease, border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.memory-mother-dimmed:hover {
+  opacity: 1;
+}
+
+.memory-satellite-glass {
+  box-shadow:
+    inset 0 1px 0 rgba(103, 232, 249, 0.72),
+    inset 1px 0 0 rgba(34, 211, 238, 0.32),
+    inset 0 0 28px color-mix(in srgb, var(--holo-primary) 16%, transparent),
+    0 22px 54px rgba(0, 4, 18, 0.88),
+    0 0 36px color-mix(in srgb, var(--holo-glow) 44%, transparent);
+}
+
+.memory-satellite-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(
+    132deg,
+    rgba(165, 243, 252, 0.08) 0%,
+    rgba(34, 211, 238, 0.025) 26%,
+    transparent 52%
+  );
+}
+
+@keyframes memoryBeamPulse {
+  0%,
+  100% {
+    opacity: 0.65;
+    box-shadow: 0 0 8px rgba(34, 211, 238, 0.45);
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 14px rgba(103, 232, 249, 0.85);
+  }
+}
+
+.memory-connector-beam {
+  animation: memoryBeamPulse 2.4s ease-in-out infinite;
 }
 
 .memory-item-card {
