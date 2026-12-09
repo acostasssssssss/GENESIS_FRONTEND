@@ -9,6 +9,7 @@ import type {
   AgentStatus,
   ConnectionState,
 } from '../../../domain/entities/agent'
+import type { OrbitalStationId } from '../../../application/hooks/useOrbitalCarousel'
 import { HOLO_STATE_THEMES, type HoloTheme } from '../../theme/holoTheme'
 
 export interface HoloCoreProps {
@@ -16,6 +17,8 @@ export interface HoloCoreProps {
   connectionState: ConnectionState
   activeSkill: string | null
   theme?: HoloTheme
+  orbitalAngleDeg?: number
+  activeStation?: OrbitalStationId
 }
 
 interface StateMotionConfig {
@@ -98,10 +101,16 @@ export function HoloCore({
   connectionState,
   activeSkill,
   theme: themeProp,
+  orbitalAngleDeg = 0,
+  activeStation = 'core',
 }: HoloCoreProps) {
   const mountRef = useRef<HTMLDivElement | null>(null)
   const statusRef = useRef<AgentStatus>(status)
   statusRef.current = status
+  const orbitalAngleRef = useRef<number>(orbitalAngleDeg)
+  orbitalAngleRef.current = orbitalAngleDeg
+  const activeStationRef = useRef<OrbitalStationId>(activeStation)
+  activeStationRef.current = activeStation
 
   const [webglFailed, setWebglFailed] = useState(false)
 
@@ -335,10 +344,18 @@ export function HoloCore({
     let currentPulseAmp = initialMotion.pulseAmp
     let currentBloom = initialMotion.bloomStrength
     let currentScale = 1
+    let currentOrbitRotY = -(orbitalAngleRef.current * Math.PI) / 180
+    let currentOffsetX = 0
+    let currentDepthScale = 1
     let elapsed = 0
     let animationFrameId = 0
+    let isDisposed = false
 
     const animate = () => {
+      if (isDisposed || document.hidden) {
+        animationFrameId = 0
+        return
+      }
       const dt = Math.min(clock.getDelta(), 0.05)
       elapsed += dt
 
@@ -349,6 +366,24 @@ export function HoloCore({
       // Suavizado exponencial independiente de FPS (mezcla cromática orgánica)
       const colorSmooth = 1 - Math.exp(-2.2 * dt)
       const motionSmooth = 1 - Math.exp(-4.2 * dt)
+      const orbitSmooth = 1 - Math.exp(-8.5 * dt)
+
+      // Sincronía 3D con el carrusel orbital (efecto globo terráqueo interactivo)
+      const targetOrbitRotY = -(orbitalAngleRef.current * Math.PI) / 180
+      currentOrbitRotY += (targetOrbitRotY - currentOrbitRotY) * orbitSmooth
+      rootGroup.rotation.y = currentOrbitRotY
+      particlesPoints.rotation.y = currentOrbitRotY * 0.6
+
+      const station = activeStationRef.current
+      const targetOffsetX =
+        station === 'genesis' ? -1.35 : station === 'system' ? 1.35 : 0
+      const targetDepthScale =
+        station === 'core' ? 1.0 : station === 'memory' ? 0.72 : 0.82
+      currentOffsetX += (targetOffsetX - currentOffsetX) * orbitSmooth
+      currentDepthScale += (targetDepthScale - currentDepthScale) * orbitSmooth
+      rootGroup.position.x = currentOffsetX
+      rootGroup.scale.setScalar(currentDepthScale)
+      particlesPoints.position.x = currentOffsetX * 0.65
 
       targetPrimary.set(stTheme.primary)
       targetSecondary.set(stTheme.secondary)
@@ -407,9 +442,26 @@ export function HoloCore({
       animationFrameId = requestAnimationFrame(animate)
     }
 
-    animationFrameId = requestAnimationFrame(animate)
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (animationFrameId) {
+          cancelAnimationFrame(animationFrameId)
+          animationFrameId = 0
+        }
+      } else if (!isDisposed && !animationFrameId) {
+        clock.getDelta()
+        animationFrameId = requestAnimationFrame(animate)
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    if (!document.hidden) {
+      animationFrameId = requestAnimationFrame(animate)
+    }
 
     return () => {
+      isDisposed = true
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       cancelAnimationFrame(animationFrameId)
       resizeObserver.disconnect()
       for (const g of disposables.geometries) g.dispose()
@@ -423,14 +475,28 @@ export function HoloCore({
     }
   }, [])
 
+  const isCoreFocused = activeStation === 'core'
+  const emblemShiftClass =
+    activeStation === 'genesis'
+      ? '-translate-x-28 sm:-translate-x-44 scale-75 opacity-55'
+      : activeStation === 'system'
+        ? 'translate-x-28 sm:translate-x-44 scale-75 opacity-55'
+        : activeStation === 'memory'
+          ? 'scale-70 opacity-30'
+          : 'translate-x-0 scale-100 opacity-100'
+
   return (
     <div
-      className={`relative w-full h-full min-h-[520px] lg:min-h-0 flex-1 flex items-center justify-center select-none transition-opacity duration-500 ${
+      className={`relative w-full h-full min-h-[420px] lg:min-h-0 flex-1 flex items-center justify-center select-none transition-opacity duration-500 ${
         isConnected ? 'opacity-100' : 'opacity-65'
       }`}
     >
-      {/* Identidad Superior Limpia (sin interferir con la esfera ni órbitas) */}
-      <div className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 z-20 text-center w-full px-2">
+      {/* Identidad Superior Limpia (solo visible cuando el Núcleo está en foco) */}
+      <div
+        className={`pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 z-20 text-center w-full px-2 transition-opacity duration-500 ${
+          isCoreFocused ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
         <h2 className="font-display holo-glow-text text-xl sm:text-2xl font-bold tracking-[0.44em] text-cyan-50 uppercase pl-[0.44em] transition-colors duration-700">
           GÉNESIS
         </h2>
@@ -462,7 +528,7 @@ export function HoloCore({
 
       {/* Emblema Central Hexagonal G perfectamente centrado sobre la esfera */}
       <motion.div
-        className="pointer-events-none absolute inset-0 translate-y-1 flex items-center justify-center z-10"
+        className={`pointer-events-none absolute inset-0 translate-y-1 flex items-center justify-center z-10 transition-all duration-500 ${emblemShiftClass}`}
         animate={{ scale: [0.96, 1.04, 0.96], opacity: [0.9, 1, 0.9] }}
         transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
       >
@@ -515,7 +581,11 @@ export function HoloCore({
       )}
 
       {/* Zona inferior limpia: Pedestal sutil + Skill Pill (si aplica) + Barra de 5 Fases */}
-      <div className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center w-full px-2">
+      <div
+        className={`pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center w-full px-2 transition-opacity duration-500 ${
+          isCoreFocused ? 'opacity-100' : 'opacity-25'
+        }`}
+      >
         {activeSkill && (
           <motion.div
             initial={{ opacity: 0, y: 4 }}

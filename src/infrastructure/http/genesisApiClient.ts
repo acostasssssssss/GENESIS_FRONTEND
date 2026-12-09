@@ -139,31 +139,76 @@ export async function getVoices(): Promise<VoicesCatalog> {
   }
 }
 
+const SPEECH_DEDUP_WINDOW_MS = 3200
+const inFlightSpeechRequests = new Map<string, Promise<Blob>>()
+const recentSpeechBlobs = new Map<string, { blob: Blob; timestamp: number }>()
+
+function buildSpeechRequestKey(text: string, voice?: string): string {
+  return `${(voice || 'default').trim()}::${text.trim().replace(/\s+/g, ' ')}`
+}
+
 export async function synthesizeSpeech(
   text: string,
   voice?: string,
   signal?: AbortSignal,
 ): Promise<Blob> {
-  try {
-    const response = await httpClient.post<Blob>(
-      '/voice/speak',
-      { text, voice },
-      {
-        responseType: 'blob',
-        timeout: 25000,
-        signal,
-      },
-    )
-    return response.data
-  } catch (error) {
-    if (isRequestCanceled(error)) {
-      throw error
+  const dedupKey = buildSpeechRequestKey(text, voice)
+  const now = Date.now()
+
+  // Limpiar caché reciente expirada
+  for (const [key, entry] of recentSpeechBlobs.entries()) {
+    if (now - entry.timestamp > SPEECH_DEDUP_WINDOW_MS) {
+      recentSpeechBlobs.delete(key)
     }
-    throw normalizeAxiosError(
-      error,
-      'No se pudo sintetizar el audio en el servidor.',
-    )
   }
+
+  const cached = recentSpeechBlobs.get(dedupKey)
+  if (cached && now - cached.timestamp <= SPEECH_DEDUP_WINDOW_MS) {
+    console.debug('[GENESIS TTS] Reutilizando audio reciente (dedup HTTP /voice/speak)', {
+      preview: text.slice(0, 48),
+    })
+    return cached.blob
+  }
+
+  const existingInFlight = inFlightSpeechRequests.get(dedupKey)
+  if (existingInFlight) {
+    console.debug('[GENESIS TTS] Bloqueado disparo duplicado en vuelo de /voice/speak', {
+      preview: text.slice(0, 48),
+    })
+    return existingInFlight
+  }
+
+  const requestPromise = (async () => {
+    try {
+      const response = await httpClient.post<Blob>(
+        '/voice/speak',
+        { text, voice },
+        {
+          responseType: 'blob',
+          timeout: 25000,
+          signal,
+        },
+      )
+      recentSpeechBlobs.set(dedupKey, {
+        blob: response.data,
+        timestamp: Date.now(),
+      })
+      return response.data
+    } catch (error) {
+      if (isRequestCanceled(error)) {
+        throw error
+      }
+      throw normalizeAxiosError(
+        error,
+        'No se pudo sintetizar el audio en el servidor.',
+      )
+    } finally {
+      inFlightSpeechRequests.delete(dedupKey)
+    }
+  })()
+
+  inFlightSpeechRequests.set(dedupKey, requestPromise)
+  return requestPromise
 }
 
 export async function getMemoryFacts(category?: string): Promise<MemoryList> {

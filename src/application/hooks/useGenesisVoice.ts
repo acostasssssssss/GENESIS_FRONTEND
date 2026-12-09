@@ -15,6 +15,18 @@ import {
 const VOICE_ENABLED_KEY = 'genesis_voice_enabled'
 const VOICE_ID_KEY = 'genesis_voice_id'
 const FALLBACK_DEFAULT_VOICE = 'es-CO-SalomeNeural'
+const SPEAK_DEDUP_WINDOW_MS = 3200
+
+function computeSpeakKey(text: string, messageId?: string): string {
+  const cleanId = (messageId || '').trim()
+  if (cleanId) return `id:${cleanId}`
+  const normalized = text.trim().replace(/\s+/g, ' ').toLowerCase()
+  let hash = 5381
+  for (let i = 0; i < normalized.length; i++) {
+    hash = ((hash << 5) + hash) ^ normalized.charCodeAt(i)
+  }
+  return `txt:${(hash >>> 0).toString(36)}:${normalized.length}`
+}
 
 export interface UseGenesisVoiceOptions {
   onTranscriptReady: (text: string) => void
@@ -35,7 +47,7 @@ export interface UseGenesisVoiceResult {
   toggleListening: () => void
   stopListening: () => void
   cancelListening: () => void
-  speak: (text: string) => Promise<void>
+  speak: (text: string, messageId?: string) => Promise<void>
   stopSpeaking: () => void
   toggleVoiceEnabled: () => void
   setSelectedVoice: (voiceId: string) => void
@@ -158,6 +170,8 @@ export function useGenesisVoice({
   const playbackRunIdRef = useRef(0)
   const abortControllerRef = useRef<AbortController | null>(null)
   const transcribeAbortRef = useRef<AbortController | null>(null)
+  const activeSpeakKeyRef = useRef<string | null>(null)
+  const recentSpeakKeysRef = useRef<Map<string, number>>(new Map())
 
   const [isSupported] = useState<boolean>(() => isNativeVoiceCaptureSupported())
   const [isListening, setIsListening] = useState(false)
@@ -181,6 +195,7 @@ export function useGenesisVoice({
 
   const stopSpeaking = useCallback(() => {
     playbackRunIdRef.current += 1
+    activeSpeakKeyRef.current = null
     if (abortControllerRef.current) {
       abortControllerRef.current.abort()
       abortControllerRef.current = null
@@ -319,14 +334,36 @@ export function useGenesisVoice({
   }, [isListening, isTranscribing, startListening, stopListening])
 
   const speak = useCallback(
-    async (text: string) => {
+    async (text: string, messageId?: string) => {
       const adapter = adapterRef.current
       if (!isVoiceEnabledRef.current || !adapter) return
 
       const chunks = splitTextForSpeech(text)
       if (chunks.length === 0) return
 
+      // Candado determinista de deduplicación (StrictMode / re-renders / eventos repetidos)
+      const speakKey = computeSpeakKey(chunks.join(' '), messageId)
+      const now = Date.now()
+      for (const [k, ts] of recentSpeakKeysRef.current.entries()) {
+        if (now - ts > SPEAK_DEDUP_WINDOW_MS) {
+          recentSpeakKeysRef.current.delete(k)
+        }
+      }
+      const lastTs = recentSpeakKeysRef.current.get(speakKey)
+      if (
+        activeSpeakKeyRef.current === speakKey ||
+        (lastTs !== undefined && now - lastTs < SPEAK_DEDUP_WINDOW_MS)
+      ) {
+        console.debug('[GENESIS TTS] Bloqueado disparo duplicado en speak():', {
+          speakKey,
+          preview: text.slice(0, 48),
+        })
+        return
+      }
+
       stopSpeaking()
+      activeSpeakKeyRef.current = speakKey
+      recentSpeakKeysRef.current.set(speakKey, now)
 
       const controller = new AbortController()
       abortControllerRef.current = controller
@@ -404,6 +441,9 @@ export function useGenesisVoice({
 
       if (runId === playbackRunIdRef.current) {
         setIsSpeaking(false)
+        if (activeSpeakKeyRef.current === speakKey) {
+          activeSpeakKeyRef.current = null
+        }
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null
         }
