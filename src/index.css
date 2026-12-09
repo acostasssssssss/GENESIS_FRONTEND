@@ -125,6 +125,17 @@ body,
   touch-action: pan-y;
 }
 
+/* Wrapper inmune al flujo vertical del DOM para cada una de las 4 estaciones */
+.orbital-station-slot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transform-style: preserve-3d;
+}
+
 .orbital-card-shell {
   transform-style: preserve-3d;
   will-change: transform, opacity, filter;
@@ -173,15 +184,17 @@ body,
     0 0 26px color-mix(in srgb, var(--holo-glow) 45%, transparent);
 }
 
-/* Evitar doble rotación de los paneles heredados cuando viven dentro de OrbitalStage */
+/* Evitar doble rotación o transform-origin lateral de los paneles heredados dentro de OrbitalStage */
 .orbital-card-shell .holo-tilt-left,
 .orbital-card-shell .holo-tilt-right {
   transform: none !important;
+  transform-origin: center center !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
+  margin: 0 !important;
 }
 
 .orbital-card-shell .holo-tilt-left::before,

@@ -22,6 +22,7 @@ import {
   bringAppWindowToFront,
   playWakeChime,
 } from '../../infrastructure/desktop/wakeFeedback'
+import { playOrbitalSnapSound } from '../../infrastructure/voice/hudSoundEffects'
 import type { AgentStatus } from '../../domain/entities/agent'
 import { CommandConsole } from '../components/hud/CommandConsole'
 import { HoloCore } from '../components/hud/HoloCore'
@@ -142,6 +143,7 @@ export function GenesisHudPage() {
   const autoListenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastThemeChangeAtRef = useRef<number>(Date.now())
   const prevStatusRef = useRef<AgentStatus>('idle')
+  const prevStationRef = useRef(activeStation)
 
   const {
     connectionState,
@@ -239,17 +241,17 @@ export function GenesisHudPage() {
     speak,
   ])
 
-  // Mostrar subtítulo 6s cuando la voz está silenciada y llega una respuesta viva
+  // Mostrar subtítulo efímero 7s cuando llega una respuesta viva (reinicia temporizador)
   useEffect(() => {
     if (!latestLiveReply || isVoiceEnabled) return
     setShowReplySubtitle(true)
     const timer = setTimeout(() => {
       setShowReplySubtitle(false)
-    }, 6000)
+    }, 7000)
     return () => clearTimeout(timer)
   }, [latestLiveReply, isVoiceEnabled])
 
-  // Sincronizar visibilidad del subtítulo con isSpeaking (1.5s de gracia al terminar de hablar)
+  // Sincronizar visibilidad del subtítulo efímero con isSpeaking (7s de gracia al terminar de hablar)
   useEffect(() => {
     if (isSpeaking && latestLiveReply) {
       wasSpeakingRef.current = true
@@ -265,10 +267,17 @@ export function GenesisHudPage() {
       }
       const timer = setTimeout(() => {
         setShowReplySubtitle(false)
-      }, 1500)
+      }, 7000)
       return () => clearTimeout(timer)
     }
   }, [isSpeaking, isListening, latestLiveReply])
+
+  // Feedback sonoro táctil sutil al encajar una nueva estación (nunca en montaje inicial)
+  useEffect(() => {
+    if (prevStationRef.current === activeStation) return
+    prevStationRef.current = activeStation
+    playOrbitalSnapSound(!isVoiceEnabled)
+  }, [activeStation, isVoiceEnabled])
 
   // Sincronización automática cuando GÉNESIS guarda o borra recuerdos conversando
   useEffect(() => {
@@ -742,15 +751,19 @@ export function GenesisHudPage() {
                   : 'GÉNESIS está procesando tu solicitud...'}
             </motion.div>
           ) : (
+            activeStation === 'core' &&
             showReplySubtitle &&
             latestLiveReply && (
-              <motion.div
+              <motion.button
+                type="button"
                 key={latestLiveReply.id}
+                onClick={() => setIsConsoleOpen(true)}
+                title="Haz clic para abrir el historial completo"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 6 }}
                 transition={{ duration: 0.25 }}
-                className="max-w-2xl w-full px-4 py-1 rounded-xl holo-glass-3d text-center"
+                className="max-w-2xl w-full px-4 py-1.5 rounded-xl holo-glass-3d text-center hover:brightness-110 transition-all cursor-pointer"
               >
                 <p className="text-xs sm:text-[13px] text-slate-200 leading-snug line-clamp-2">
                   {renderCleanSubtitle(latestLiveReply.content)}
@@ -769,7 +782,7 @@ export function GenesisHudPage() {
                       ))}
                     </div>
                   )}
-              </motion.div>
+              </motion.button>
             )
           )}
         </AnimatePresence>
